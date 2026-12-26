@@ -1,9 +1,14 @@
-import type { FighterAnimKey, FighterPalette } from '../engine/types';
+import { RENDER_SCALE, type FighterAnimKey, type FighterPalette } from '../engine/types';
 
 export const SPRITE_W = 64;
 export const SPRITE_H = 64;
 export const SPRITE_FOOT_Y = 58;
 export const SPRITE_CENTER_X = 32;
+const PAD = 8;
+
+export function drawFighterSprite(ctx: CanvasRenderingContext2D, sprite: HTMLCanvasElement): void {
+  ctx.drawImage(sprite, -SPRITE_CENTER_X - PAD, -SPRITE_FOOT_Y - PAD, SPRITE_W + 2 * PAD, SPRITE_H + 2 * PAD);
+}
 
 export type FighterVisualStyle = 'martial' | 'armor';
 export type AssistVisualStyle = 'ninja' | 'guardian';
@@ -103,19 +108,76 @@ class PixelGrid {
     for (let y = 0; y < this.height; y++) {
       for (let x = 0; x < this.width; x++) {
         const c = this.pixels[y * this.width + x];
-        if (c) {
-          ctx.fillStyle = c;
-          ctx.fillRect(x, y, 1, 1);
-        }
+        if (!c) continue;
+        const start = x;
+        while (x + 1 < this.width && this.pixels[y * this.width + x + 1] === c) x++;
+        ctx.fillStyle = c;
+        ctx.fillRect(start, y, x - start + 1, 1);
       }
     }
 
-    if (glowOverlays) {
+    if (glowOverlays?.length) {
+      ctx.scale(RENDER_SCALE, RENDER_SCALE);
+      ctx.translate(PAD, PAD);
       for (const overlay of glowOverlays) {
         overlay.draw(ctx);
       }
     }
     return canvas;
+  }
+}
+
+type Point = [number, number];
+
+// Poses stay in arena units. Rasterize the costume on a finer grid, including
+// padding for hair, scarves and the follow-through of kicks.
+class FighterInk extends PixelGrid {
+  constructor() {
+    super((SPRITE_W + 2 * PAD) * RENDER_SCALE, (SPRITE_H + 2 * PAD) * RENDER_SCALE);
+  }
+
+  box(color: string, x: number, y: number, w: number, h: number): void {
+    this.rect((x + PAD) * RENDER_SCALE, (y + PAD) * RENDER_SCALE, w * RENDER_SCALE, h * RENDER_SCALE, color);
+  }
+
+  polygon(color: string, ...points: number[]): void {
+    let top = this.height;
+    let bottom = 0;
+    for (let i = 0; i < points.length; i++) {
+      points[i] = (points[i] + PAD) * RENDER_SCALE;
+      if (i % 2 === 1) {
+        top = Math.min(top, points[i]);
+        bottom = Math.max(bottom, points[i]);
+      }
+    }
+    const cuts: number[] = [];
+    for (let y = Math.round(top); y < bottom; y++) {
+      cuts.length = 0;
+      for (let i = 0, j = points.length - 2; i < points.length; j = i, i += 2) {
+        const a = points[i + 1];
+        const b = points[j + 1];
+        if ((a > y + 0.5) !== (b > y + 0.5)) {
+          cuts.push(Math.round(points[i] + ((y + 0.5 - a) * (points[j] - points[i])) / (b - a)));
+        }
+      }
+      cuts.sort((a, b) => a - b);
+      for (let k = 0; k < cuts.length; k += 2) {
+        this.rect(cuts[k], y, cuts[k + 1] - cuts[k], 1, color);
+      }
+    }
+  }
+
+  limb(color: string, a: Point, b: Point, start: number, end: number): void {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    const x = dy / len;
+    const y = -dx / len;
+    this.polygon(color,
+      a[0] + x * start, a[1] + y * start, b[0] + x * end, b[1] + y * end,
+      b[0] - x * end, b[1] - y * end, a[0] - x * start, a[1] - y * start);
+    this.disc((a[0] + PAD) * RENDER_SCALE, (a[1] + PAD) * RENDER_SCALE, (start - 0.25) * RENDER_SCALE, color);
+    this.disc((b[0] + PAD) * RENDER_SCALE, (b[1] + PAD) * RENDER_SCALE, (end - 0.25) * RENDER_SCALE, color);
   }
 }
 
@@ -126,32 +188,36 @@ interface Pose {
   headOffX: number;
   headOffY: number;
   frontFoot: [number, number];
+  frontKnee?: Point;
   backFoot: [number, number];
   frontHand: [number, number];
+  frontElbow?: Point;
   backHand: [number, number];
   scarfWave: number;
   slashArc?: { x: number; y: number; r: number; startAngle: number; endAngle: number; color: string };
   chargeOrb?: { x: number; y: number; r: number; color: string; core: string };
   flurryHands?: Array<[number, number]>;
   knockedFlat?: boolean;
+  roll?: number;
 }
 
-function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): Pose {
+function getPose(style: FighterVisualStyle, anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): Pose {
   const bob = frameIdx % 2 === 0 ? 0 : 1;
+  const armor = style === 'armor';
   switch (anim) {
     case 'idle': {
-      const b = [0, 1, 1, 0][frameIdx % 4];
+      const b = [0, 0.5, 1, 1, 0.5, 0][frameIdx % 6];
       return {
         hipX: 31,
-        hipY: 42 + b,
-        leanX: 1,
-        headOffX: 1,
+        hipY: (armor ? 43 : 42) + b,
+        leanX: armor ? 4 : 1.5,
+        headOffX: armor ? 5 : 2,
         headOffY: -17,
-        backFoot: [23, 57],
-        frontFoot: [38, 57],
-        backHand: [25, 35 + b],
-        frontHand: [41, 34 + b],
-        scarfWave: frameIdx % 4,
+        backFoot: [armor ? 17 : 20, 57],
+        frontFoot: [armor ? 42 : 43, 57],
+        backHand: armor ? [20, 33 + b] : [27, 27 + b * 2],
+        frontHand: armor ? [47, 28 + b] : [43, 24 + b * 2],
+        scarfWave: frameIdx * 0.2,
       };
     }
     case 'run': {
@@ -228,15 +294,15 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
       };
     case 'knockdown':
       return {
-        hipX: 32,
-        hipY: 53,
-        leanX: -10,
-        headOffX: -13,
-        headOffY: -3,
-        backFoot: [48, 56],
-        frontFoot: [52, 53],
-        backHand: [22, 55],
-        frontHand: [36, 51],
+        hipX: 31,
+        hipY: 42,
+        leanX: 0,
+        headOffX: -1,
+        headOffY: -17,
+        backFoot: [29, 58],
+        frontFoot: [35, 56],
+        backHand: [25, 40],
+        frontHand: [38, 37],
         scarfWave: 0,
         knockedFlat: true,
       };
@@ -281,7 +347,8 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
         headOffX: -1,
         headOffY: -17,
         backFoot: [26, 57],
-        frontFoot: [kickExt, frameIdx === 1 ? 33 : 42],
+        frontFoot: armor ? [36, frameIdx === 1 ? 38 : 46] : [kickExt, frameIdx === 1 ? 33 : 42],
+        frontKnee: armor && frameIdx === 1 ? [48, 29] : undefined,
         backHand: [22, 34],
         frontHand: [36, 37],
         scarfWave: 6,
@@ -296,13 +363,13 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
       return {
         hipX: 35,
         hipY: 43,
-        leanX: 7,
-        headOffX: 6,
+        leanX: armor ? -7 : 7,
+        headOffX: armor ? -5 : 6,
         headOffY: -16,
         backFoot: [19, 57],
-        frontFoot: [43, 57],
+        frontFoot: armor ? [ext, frameIdx === 1 ? 27 : 44] : [43, 57],
         backHand: [24, 38],
-        frontHand: [ext, 31],
+        frontHand: armor ? [34, 31] : [ext, 31],
         scarfWave: 8,
         slashArc:
           frameIdx === 1
@@ -310,8 +377,67 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
             : undefined,
       };
     }
+    case 'light4':
+      if (frameIdx !== 1) return getPose(style, 'idle', frameIdx, pal);
+      return armor ? {
+        ...getPose(style, 'light1', 1, pal), hipY: 44, leanX: 7, frontHand: [52, 23], frontElbow: [49, 38],
+        slashArc: { x: 40, y: 31, r: 15, startAngle: -0.9, endAngle: 0.7, color: pal.accentGlow },
+      } : {
+        ...getPose(style, 'light2', 1, pal), frontFoot: [37, 42], frontKnee: [50, 28], frontHand: [39, 24],
+      };
+    case 'light5':
+      if (frameIdx !== 1) return getPose(style, frameIdx ? 'block' : 'dash', 0, pal);
+      return armor ? {
+        ...getPose(style, 'light1', 1, pal), hipX: 35, leanX: 8, headOffX: 7,
+        frontHand: [61, 29], backHand: [20, 38], backFoot: [12, 57], frontFoot: [45, 57], scarfWave: 9,
+      } : {
+        ...getPose(style, 'light2', 1, pal), leanX: -7, headOffX: -5, frontFoot: [60, 22], backHand: [12, 36],
+        slashArc: { x: 35, y: 34, r: 27, startAngle: -0.9, endAngle: 0.74, color: pal.accent },
+      };
+    case 'drive':
+      if (frameIdx === 1) return { ...getPose(style, 'light1', 1, pal), hipY: 46, frontHand: [53, 39] };
+      if (frameIdx === 2) return { ...getPose(style, 'light4', 1, pal), backFoot: [15, 56] };
+      return getPose(style, 'dash', 0, pal);
+    case 'cross':
+      if (frameIdx !== 1) return getPose(style, 'dash', 0, pal);
+      return armor ? getPose(style, 'light3', 1, pal) : getPose(style, 'advance', 1, pal);
+    case 'airFollow':
+      if (frameIdx !== 1) return getPose(style, 'jump', 0, pal);
+      return armor ? {
+        ...getPose(style, 'light3', 1, pal), hipY: 38, frontFoot: [58, 39], backFoot: [19, 46],
+      } : {
+        ...getPose(style, 'light1', 1, pal), hipY: 38, leanX: 7, backFoot: [14, 42],
+        frontFoot: [35, 52], frontHand: [57, 40],
+      };
+    case 'airSpike':
+      if (frameIdx !== 1) return getPose(style, frameIdx ? 'fall' : 'jump', 0, pal);
+      return {
+        ...getPose(style, 'downAttack', 1, pal), hipY: 36, leanX: 8, headOffX: 9,
+        backFoot: [14, 40], frontFoot: armor ? [54, 55] : [33, 49],
+        frontHand: armor ? [43, 28] : [54, 52], backHand: armor ? [17, 24] : [49, 51],
+      };
+    case 'waveRise':
+      return {
+        ...getPose(style, 'special', frameIdx, pal), hipY: 45, leanX: 1,
+        frontHand: [50, frameIdx ? 17 : 37], backHand: [46, 25], chargeOrb: undefined,
+      };
+    case 'waveSkim':
+      return {
+        ...getPose(style, 'downAttack', 1, pal), hipY: 48, backFoot: [13, 57], frontFoot: [40, 57],
+        frontHand: [frameIdx ? 54 : 36, 51], frontKnee: [44, 44], slashArc: undefined,
+      };
     case 'upAttack': {
-      const lift = frameIdx >= 1 ? -6 : 2;
+      const lift = frameIdx === 0 ? 3 : frameIdx === 1 ? -3 : -1;
+      if (armor) {
+        return {
+          hipX: 33, hipY: 40 + lift, leanX: frameIdx ? -9 : 4, headOffX: frameIdx ? -10 : 5, headOffY: -15,
+          backFoot: [frameIdx ? 29 : 21, 54 + lift],
+          frontFoot: frameIdx === 0 ? [42, 56] : frameIdx === 1 ? [46, 6] : [53, 20],
+          frontKnee: frameIdx === 1 ? [43, 21] : undefined,
+          backHand: [12, 35 + lift], frontHand: [34, 26 + lift], scarfWave: 8,
+          slashArc: frameIdx === 1 ? { x: 31, y: 27, r: 24, startAngle: -1.08, endAngle: 0.55, color: pal.auraPrimary } : undefined,
+        };
+      }
       return {
         hipX: 33,
         hipY: 41 + lift,
@@ -321,7 +447,7 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
         backFoot: [25, 55 + lift],
         frontFoot: [41, 49 + lift],
         backHand: [27, 36 + lift],
-        frontHand: [45, 13 + lift],
+        frontHand: frameIdx === 0 ? [36, 39] : frameIdx === 1 ? [45, 5] : [43, 17],
         scarfWave: 7,
         slashArc:
           frameIdx === 1 || frameIdx === 2
@@ -339,9 +465,10 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
         headOffX: 6,
         headOffY: -15,
         backFoot: [21, 57],
-        frontFoot: [42, 57],
+        frontFoot: armor ? [39, frameIdx ? 51 : 37] : [42, 57],
+        frontKnee: armor ? [49, frameIdx ? 39 : 25] : undefined,
         backHand: [28, 37],
-        frontHand: [smash, smashY],
+        frontHand: armor ? [45, 26] : [smash, smashY],
         scarfWave: 6,
         slashArc:
           frameIdx === 1
@@ -350,6 +477,7 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
       };
     }
     case 'airAttack':
+      if (frameIdx === 2) return getPose(style, 'fall', 0, pal);
       return {
         hipX: 32,
         hipY: 36,
@@ -357,12 +485,110 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
         headOffX: 2,
         headOffY: -16,
         backFoot: [23, 45],
-        frontFoot: [54, 43],
+        frontFoot: frameIdx ? [55, armor ? 47 : 43] : [40, 41],
         backHand: [21, 30],
         frontHand: [41, 29],
         scarfWave: 7,
-        slashArc: { x: 44, y: 41, r: 12, startAngle: -0.5, endAngle: 1.3, color: pal.accentGlow },
+        slashArc: frameIdx ? { x: 44, y: 41, r: 12, startAngle: -0.5, endAngle: 1.3, color: pal.accentGlow } : undefined,
       };
+    case 'advance': {
+      if (frameIdx === 0 || frameIdx === 3) return getPose(style, 'dash', frameIdx, pal);
+      if (armor && frameIdx === 2) return getPose(style, 'light2', 1, pal);
+      return armor ? {
+        hipX: 32, hipY: 51, leanX: -7, headOffX: -5, headOffY: -16,
+        backFoot: [19, 56], frontFoot: [59, 54], frontKnee: [47, 49],
+        backHand: [13, 53], frontHand: [39, 35], scarfWave: 9,
+        slashArc: { x: 44, y: 47, r: 15, startAngle: 0, endAngle: 1.3, color: pal.auraPrimary },
+      } : {
+        hipX: 34, hipY: 44, leanX: 6, headOffX: 6, headOffY: -17,
+        backFoot: [13, 56], frontFoot: [44, 57],
+        backHand: [29, 40], frontHand: [43, 30], frontElbow: [frameIdx === 1 ? 55 : 50, 32], scarfWave: 8,
+        slashArc: { x: 45, y: 32, r: 12, startAngle: -0.95, endAngle: 0.4, color: pal.auraPrimary },
+      };
+    }
+    case 'retreat': {
+      if (armor) {
+        return {
+          ...getPose(style, 'jump', 0, pal), roll: -frameIdx * Math.PI / 2,
+          backFoot: [22, 45], frontFoot: [38, 44], backHand: [21, 26], frontHand: [45, 26],
+        };
+      }
+      if (frameIdx < 2) return { ...getPose(style, 'block', 0, pal), leanX: -6, hipY: 46 };
+      if (frameIdx === 4) return getPose(style, 'idle', 0, pal);
+      return {
+        hipX: 32, hipY: 49, leanX: -7, headOffX: -5, headOffY: -16,
+        backFoot: [21, 57], frontFoot: [frameIdx === 2 ? 60 : 51, 52], frontKnee: [45, 47],
+        backHand: [16, 54], frontHand: [36, 30], scarfWave: 7,
+        slashArc: { x: 41, y: 38, r: 20, startAngle: 0.1, endAngle: 1.5, color: pal.auraPrimary },
+      };
+    }
+    case 'command': {
+      if (!armor) {
+        if (frameIdx < 3) return getPose(style, 'charge', frameIdx, pal);
+        if (frameIdx === 5) return getPose(style, 'block', 0, pal);
+        return {
+          ...getPose(style, 'beam', frameIdx, pal), leanX: 8, backFoot: [12, 57],
+          backHand: [48, 26], frontHand: [57, 35], scarfWave: 10,
+        };
+      }
+      if (!frameIdx || frameIdx === 5) return getPose(style, 'idle', 2, pal);
+      const height = [0, 44, 31, 19, 33][frameIdx];
+      return {
+        ...getPose(style, 'light3', 1, pal), frontFoot: [58, height], backFoot: [31, 57],
+        backHand: [13, 23 + height * 0.3], frontHand: [35, 33],
+        slashArc: { x: 37, y: 33, r: 22, startAngle: -0.9 + (height - 30) / 25, endAngle: 0.9, color: pal.accentGlow },
+      };
+    }
+    case 'superUp': {
+      if (frameIdx === 8) return getPose(style, 'block', 0, pal);
+      if (!armor) {
+        if (frameIdx < 4) return {
+          ...getPose(style, 'charge', frameIdx, pal), backFoot: [16, 57], frontFoot: [44, 57],
+          leanX: frameIdx === 3 ? 3 : -3, frontHand: [30, 40], backHand: [24, 35],
+          chargeOrb: { x: 27, y: 38, r: 3 + frameIdx * 1.4, color: '#29d8ff', core: '#f6ffff' },
+        };
+        return {
+          ...getPose(style, 'beam', frameIdx, pal), chargeOrb: undefined,
+          hipY: 45 + bob, leanX: 8, headOffX: 6, backFoot: [10, 57], frontFoot: [44, 57],
+          frontHand: [frameIdx === 7 ? 45 : 55, 33], backHand: [53, 25],
+        };
+      }
+      if (frameIdx < 2 || frameIdx === 6) return {
+        ...getPose(style, 'idle', 1, pal), leanX: -3, frontHand: [24, 34], backHand: [43, 25], backFoot: [15, 57],
+      };
+      if (frameIdx === 7) return {
+        ...getPose(style, 'light5', 1, pal), frontHand: [63, 30], backHand: [20, 41], slashArc: undefined,
+      };
+      return {
+        ...getPose(style, 'light1', 1, pal), backFoot: [16, 57], frontFoot: [43, 57],
+        hipY: 43 + bob, leanX: 6 + bob, scarfWave: 8, slashArc: undefined,
+        frontHand: bob ? [35, 36] : [58, frameIdx < 4 ? 25 : 34],
+        backHand: bob ? [57, frameIdx < 4 ? 30 : 22] : [28, 36],
+      };
+    }
+    case 'superDown': {
+      if (frameIdx === 6) return getPose(style, 'idle', 0, pal);
+      if (armor) {
+        if (!frameIdx) return getPose(style, 'dash', 0, pal);
+        if (frameIdx >= 4) return {
+          ...getPose(style, 'block', 0, pal), hipY: 48, leanX: 7, backFoot: [15, 57],
+          frontHand: [47, 54], backHand: [25, 37],
+        };
+        return {
+          ...getPose(style, 'jump', 0, pal), hipY: 40, leanX: 6, headOffX: 4, scarfWave: 9,
+          backFoot: frameIdx === 1 ? [13, 57] : [22, 44], frontFoot: frameIdx === 1 ? [43, 57] : [38, 50],
+          backHand: [51, 25], frontHand: [52, 36], frontElbow: [47, 42],
+        };
+      }
+      if (frameIdx <= 2) return {
+        ...getPose(style, 'victory', 0, pal), hipY: 40, leanX: 0, backFoot: [21, 57], frontFoot: [42, 57],
+        frontHand: [45, 13 - frameIdx * 5], backHand: [18, 13 - frameIdx * 5], frontElbow: [43, 15],
+      };
+      return {
+        ...getPose(style, 'special', 0, pal), leanX: 7, hipY: 44, headOffX: 7, backFoot: [13, 57],
+        frontHand: [56, frameIdx === 3 ? 14 : 39], backHand: [52, frameIdx === 3 ? 8 : 32],
+      };
+    }
     case 'special':
       return {
         hipX: 31,
@@ -465,6 +691,111 @@ function getPose(anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): P
   }
 }
 
+function drawHead(g: FighterInk, x: number, y: number, p: FighterPalette, armor: boolean, burst: boolean, hurt: boolean): void {
+  const paint = (color: string, ...coords: number[]) =>
+    g.polygon(color, ...coords.map((v, i) => v + (i % 2 ? y : x)));
+  const shine = '#fff4dc';
+  paint(p.outline, -6, -5, 5, -5, 6, 0, 7.5, 2, 6, 2.5, 5, 5.5, 2, 6.5, -4.5, 4, -7, 1);
+  paint(p.skinShadow, -5.5, -5, 4, -5, 5.5, 0, 7, 1.5, 5, 2, 5, 5, 2, 6, -4, 3.5);
+  paint(p.skin, -2, -4, 4.5, -4, 5.5, 0, 6.5, 1.5, 5, 2, 4.5, 5, 2, 5.5, -1.5, 2.5);
+  paint(shine, 0, 2, 4, 1.5, 2.5, 3);
+  if (armor) {
+    paint(p.hair, -5, 5, -11, 4, -7, 1, -13, 0, -7, -3, -13, -7, -6, -6, -8, -10,
+      -1, -8.5, 3, -11, 2, -8, 7.5, -7, 5, -5, 7, -2, 2, -4, -2, 0, -3, 3, -5, 1);
+    paint(p.hairHighlight, -11, -6, -4, -5.5, -6, -8.5, 3, -7.5, -5, -4);
+    paint(p.hairHighlight, -10, 0, -3.5, -3.5, -5.5, -0.5);
+    paint(p.outfitShadow, -7, -1, -10, -7, -4, -4, 6, -5, 5.5, -2, -2, -1, -4, 2);
+    paint(p.outfitPrimary, -8.5, -5.5, -4, -3.5, 6, -4.5, 5.5, -3, -3, -2, -4, 0);
+    paint('#ffffff', -6, -4, -1, -3.5, -3, -3);
+    paint(p.outfitSecondary, 1, -4.5, 3.5, -6.5, 5, -4, 3.5, -2);
+    paint(p.accentGlow, 2, -4, 3.5, -6, 4.5, -4, 3.5, -2.5);
+    g.box('#ffffff', x + 3, y - 5, 1, 1);
+  } else {
+    const lift = burst ? 2 : 0;
+    paint(p.hair, -4, 5, -8, 2, -6, 1, -11, 0, -7, -3, -13, -7, -6.5, -6,
+      -10, -11 - lift, -3, -8, -3.5, -13 - lift, 1, -9, 5.5, -12 - lift, 5, -8, 9, -8,
+      5, -4, 6, -1, 2, -3.5, -1, 0.5, -2, -3, -3.5, 2);
+    paint(p.hairHighlight, -9, -9, -2, -6.5, -6, -6, -3, -4.5, -8, -6);
+    paint(p.hairHighlight, -2.5, -11 - lift, 1, -7.5, 5, -11 - lift, 2.5, -6, -1, -6);
+    paint(p.accent, 5, -8, 8, -8, 4.5, -6.5);
+    paint(p.outfitShadow, -8, -2.5, 4.5, -4, 5.5, -2.5, -7, -0.5);
+    paint(p.outfitPrimary, -8, -3, 4, -4, 5, -3, -7, -1.5);
+    paint(p.hair, -3, -6, 1, -5, -1, 0.5);
+  }
+  // Ink the expression after the fringe and headband.
+  paint(p.skinShadow, -4, 0, -2, 0, -1, 3, -3, 2);
+  g.box(p.skin, x - 3.5, y + 0.5, 1.5, 1);
+  paint(p.outline, -0.5, -1.5, 5, -0.5, 4.5, 0.5, 1, -0.5);
+  if (hurt) {
+    paint(p.outline, 0, 1.5, 4.5, 0, 4, 1, 1, 2);
+    g.box(p.outline, x + 2, y + 3.5, 2.5, 1);
+  } else {
+    paint(p.outline, 0, -0.5, 4.5, 0, 4, 2, 1, 1.5);
+    paint('#ffffff', 0.5, 0, 4, 0.5, 4, 1.5, 1.5, 1.5);
+    g.box(burst ? p.auraPrimary : p.outline, x + 3, y, 1.5, 1.5);
+    g.box('#ffffff', x + 3, y, 0.5, 0.5);
+    paint(p.outline, 2, 4, 4.5, 3, 5, 3.5, 2, 4.5);
+  }
+}
+
+function drawLeg(g: FighterInk, pose: Pose, pal: FighterPalette, armor: boolean, front: boolean): void {
+  const [x, y] = front ? pose.frontFoot : pose.backFoot;
+  const hip: Point = [pose.hipX + (front ? 2 : -2), pose.hipY - 3];
+  const knee: Point = (front && pose.frontKnee) || [
+    (hip[0] + x) / 2 + (front ? 3 : 1), (hip[1] + y) / 2 - (front ? 2 : 1),
+  ];
+  const [kx, ky] = knee;
+  const ankle: Point = [x, y - 2];
+  const main = front ? pal.outfitPrimary : pal.outfitShadow;
+  const dark = armor ? pal.outfitSecondary : pal.outfitShadow;
+  const rim = armor ? '#ffffff' : pal.accent;
+  g.limb(pal.outline, hip, knee, 4.7, 3.7);
+  g.limb(pal.outline, knee, ankle, 3.6, 2.9);
+  g.limb(armor ? dark : main, hip, knee, 4, 3.1);
+  g.limb(main, knee, ankle, 3, 2.3);
+  if (armor) {
+    g.limb(main, [hip[0] + 1, hip[1] + 1], [kx + 1, ky - 1], 2.6, 1.4);
+    g.polygon(pal.outline, kx - 3, ky - 1, kx + 3, ky - 4, kx + 4, ky, kx, ky + 4);
+    g.polygon(main, kx - 2, ky - 1, kx + 2.5, ky - 3, kx + 3, ky, kx + 0.5, ky + 3);
+    g.box(pal.accentGlow, kx + 1, ky - 1.5, 1.5, 2);
+  } else {
+    g.polygon(dark, hip[0] - 3, hip[1], kx, ky - 0.5, kx - 3, ky + 1, kx - 1.5, ky + 3);
+    g.polygon(dark, kx - 2, ky - 2, kx + 3, ky, kx - 1, ky);
+  }
+  if (front) {
+    g.limb(rim, [hip[0] + 2, hip[1] + 0.5], [kx + 2, ky - 2], 0.65, 0.35);
+  }
+  const cuff: Point = [x * 0.62 + kx * 0.38, (y - 2) * 0.62 + ky * 0.38];
+  g.limb(pal.boot, cuff, ankle, 2.8, 2.5);
+  g.box(armor ? pal.accent : pal.outfitSecondary, cuff[0] - 2.5, cuff[1] - 1, 5, 1.5);
+  g.polygon(pal.outline, x - 3, y - 3, x + 1, y - 4, x + 5, y - 1.5, x + 5.5, y + 1, x - 3, y + 1);
+  g.polygon(pal.boot, x - 2.5, y - 3, x + 1, y - 3.5, x + 5, y - 1.5, x + 5, y, x - 2.5, y);
+  g.box(rim, x + 1, y - 2, 3, 0.75);
+}
+
+function drawArm(g: FighterInk, pose: Pose, pal: FighterPalette, armor: boolean, front: boolean): void {
+  const [x, y] = front ? pose.frontHand : pose.backHand;
+  const shoulder: Point = [pose.hipX + pose.leanX + (front ? 1 : -4), pose.hipY - 14];
+  const bend = Math.max(0, 8 - Math.hypot(x - shoulder[0], y - shoulder[1]) * 0.35);
+  const elbow: Point = (front && pose.frontElbow) || [(shoulder[0] + x) / 2 - (front ? 0 : 3), (shoulder[1] + y) / 2 + bend];
+  const wrist: Point = [x * 0.65 + elbow[0] * 0.35, y * 0.65 + elbow[1] * 0.35];
+  const hand: Point = [x, y];
+  const mid = armor ? pal.outfitShadow : pal.skinShadow;
+  const light = armor ? pal.outfitPrimary : pal.skin;
+  g.limb(pal.outline, shoulder, elbow, 3.6, 2.7);
+  g.limb(mid, shoulder, elbow, 3, 2.2);
+  if (front) g.limb(light, [shoulder[0] + 0.5, shoulder[1] - 1], elbow, 2.2, 1.4);
+  g.limb(pal.outline, elbow, hand, 2.9, 2.4);
+  g.limb(front ? light : mid, elbow, hand, 2.3, 1.9);
+  g.limb(pal.outfitSecondary, wrist, hand, armor ? 3.1 : 2.6, 2.1);
+  g.limb(armor ? light : pal.accent, [wrist[0], wrist[1] - 1], [x, y - 1], 1.1, 0.55);
+  g.polygon(pal.outline, x - 2.5, y - 1, x - 1, y - 3.5, x + 2.5, y - 3, x + 3, y + 1.5, x, y + 3, x - 2.5, y + 2);
+  g.polygon(mid, x - 2, y - 1, x - 0.5, y - 3, x + 2, y - 2.5, x + 2.5, y + 1, x, y + 2.5, x - 2, y + 1);
+  g.box(light, x - 1, y - 2.5, 3, 2);
+  g.box(armor ? pal.accentGlow : '#fff3d6', x - 0.5, y - 2.5, 2, 0.75);
+  g.box(pal.outline, x + 1, y, 1.5, 0.5);
+}
+
 export function renderFighterFrameCanvas(
   style: FighterVisualStyle,
   pal: FighterPalette,
@@ -472,128 +803,68 @@ export function renderFighterFrameCanvas(
   frameIdx: number,
   isBurst: boolean
 ): HTMLCanvasElement {
-  const g = new PixelGrid(SPRITE_W, SPRITE_H);
-  const pose = getPose(anim, frameIdx, pal);
-
-  const shoulderX = pose.hipX + pose.leanX;
-  const shoulderY = pose.hipY - 12;
-  const headX = pose.hipX + pose.headOffX;
-  const headY = pose.hipY + pose.headOffY;
-
-  if (pose.knockedFlat) {
-    // Grounded knockdown silhouette
-    g.line(20, 54, 48, 55, 6, pal.outfitPrimary);
-    g.line(34, 55, 51, 54, 4, pal.outfitShadow);
-    g.rect(48, 52, 5, 4, pal.boot);
-    g.disc(16, 52, 5, pal.skin);
-    g.disc(14, 50, 5, pal.hair);
-    g.applyOutline(pal.outline);
-    return g.toCanvas();
-  }
-
-  // 1) Flowing sash / cape behind body
+  const g = new FighterInk();
+  const pose = getPose(style, anim, frameIdx, pal);
+  const armor = style === 'armor';
+  const x = pose.hipX;
+  const y = pose.hipY - 4;
+  const sx = x + pose.leanX;
+  const sy = y - 12;
   const wave = Math.sin((pose.scarfWave + frameIdx) * 0.9) * 3;
-  if (style === 'armor') {
-    // Red fluttering half-cape / scarf
-    g.line(shoulderX - 3, shoulderY + 1, shoulderX - 13, shoulderY + 7 + wave, 4, pal.accent);
-    g.line(shoulderX - 11, shoulderY + 6 + wave, shoulderX - 18, shoulderY + 10 - wave * 0.6, 3, pal.outfitShadow);
+  if (armor) {
+    const tail = Math.max(-PAD + 2, sx - 26 - pose.scarfWave * 0.6);
+    g.polygon(pal.accent, sx, sy, sx - 9, sy - 1, sx - 16, sy + 2 + wave, tail, sy - 2 + wave,
+      tail + 6, sy + 3 + wave, tail + 2, sy + 6 + wave, sx - 14, sy + 6 + wave, sx, sy + 3);
+    g.polygon('#ffcd9c', sx - 2, sy, sx - 16, sy + 3 + wave, tail, sy - 2 + wave, sx - 16, sy + 1.5 + wave);
+    g.polygon(pal.accent, sx - 4, sy + 1, sx - 14, sy + 9, tail + 3, sy + 10 - wave, sx - 14, sy + 6);
   } else {
-    // Martial sash tails
-    g.line(pose.hipX - 2, pose.hipY + 1, pose.hipX - 11, pose.hipY + 6 + wave, 2.5, pal.outfitSecondary);
-    g.line(pose.hipX - 3, pose.hipY + 2, pose.hipX - 9, pose.hipY + 9 - wave * 0.5, 2, pal.outfitSecondary);
+    g.polygon(pal.outfitSecondary, x, y - 2, x - 10, y, x - 22, y + 4 + wave, x - 17, y + 5 + wave,
+      x - 20, y + 7 + wave, x - 9, y + 3, x, y + 1);
+    g.polygon(pal.accent, x, y, x - 11, y + 2, x - 15, y + 10 - wave, x - 9, y + 4);
   }
+  drawLeg(g, pose, pal, armor, false);
+  drawArm(g, pose, pal, armor, false);
+  drawLeg(g, pose, pal, armor, true);
 
-  // 2) Back leg
-  const backKneeX = (pose.hipX + pose.backFoot[0]) * 0.5 + 2;
-  const backKneeY = (pose.hipY + pose.backFoot[1]) * 0.5 - 1;
-  g.line(pose.hipX - 2, pose.hipY + 1, backKneeX, backKneeY, 5, pal.outfitShadow);
-  g.line(backKneeX, backKneeY, pose.backFoot[0], pose.backFoot[1] - 2, 4.5, pal.outfitShadow);
-  g.rect(pose.backFoot[0] - 2, pose.backFoot[1] - 3, 6, 4, pal.boot);
-
-  // 3) Back arm
-  const backElbowX = (shoulderX - 2 + pose.backHand[0]) * 0.5 - 2;
-  const backElbowY = (shoulderY + pose.backHand[1]) * 0.5 + 2;
-  g.line(shoulderX - 2, shoulderY + 1, backElbowX, backElbowY, 4, style === 'armor' ? pal.outfitShadow : pal.skinShadow);
-  g.line(backElbowX, backElbowY, pose.backHand[0], pose.backHand[1], 3.8, style === 'armor' ? pal.outfitSecondary : pal.skinShadow);
-  g.disc(pose.backHand[0], pose.backHand[1], 2.5, style === 'armor' ? pal.outfitPrimary : pal.skin);
-
-  // 4) Front leg
-  const frontKneeX = (pose.hipX + pose.frontFoot[0]) * 0.5 + 3;
-  const frontKneeY = (pose.hipY + pose.frontFoot[1]) * 0.5 - 1;
-  g.line(pose.hipX + 2, pose.hipY + 1, frontKneeX, frontKneeY, 5.2, pal.outfitPrimary);
-  g.line(frontKneeX, frontKneeY, pose.frontFoot[0], pose.frontFoot[1] - 2, 4.6, style === 'armor' ? pal.outfitSecondary : pal.outfitPrimary);
-  if (style === 'armor') {
-    g.disc(frontKneeX, frontKneeY, 2.5, pal.accentGlow);
-  }
-  g.rect(pose.frontFoot[0] - 2, pose.frontFoot[1] - 3, 7, 4, pal.boot);
-  g.rect(pose.frontFoot[0] - 1, pose.frontFoot[1] - 3, 3, 2, pal.accent);
-
-  // 5) Torso & Armor / Gi
-  g.line(pose.hipX, pose.hipY, shoulderX, shoulderY, 9.5, pal.outfitPrimary);
-  // Shadow side on torso
-  g.line(pose.hipX - 3, pose.hipY, shoulderX - 3, shoulderY + 1, 3.5, pal.outfitShadow);
-
-  if (style === 'martial') {
-    // Inner blue undershirt collar + belt
-    g.rect(shoulderX - 2, shoulderY - 1, 6, 4, pal.outfitSecondary);
-    g.rect(pose.hipX - 5, pose.hipY - 2, 11, 3, pal.outfitSecondary);
-    g.rect(pose.hipX - 1, pose.hipY - 2, 3, 3, pal.accent);
+  g.polygon(pal.outline, sx - 7, sy - 2, sx + 5, sy - 3, sx + 7, sy + 3, x + 5, y + 2, x - 6, y + 2);
+  g.polygon(pal.outfitShadow, sx - 6, sy - 1, sx + 5, sy - 2, sx + 6, sy + 3, x + 4, y, x - 5, y);
+  g.polygon(pal.outfitPrimary, sx - 3, sy, sx + 5, sy - 1, sx + 6, sy + 4, x + 3, y - 1, x - 2, y - 2);
+  if (armor) {
+    g.polygon(pal.outfitSecondary, sx - 6, sy + 4, sx + 2, sy + 7, sx + 6, sy + 5, x + 4, y, x - 4, y);
+    g.polygon(pal.outfitPrimary, sx - 9, sy + 1, sx - 7, sy - 4, sx - 2, sy - 3, sx, sy + 1, sx - 7, sy + 4);
+    g.polygon('#ffffff', sx - 9, sy + 1, sx - 7, sy - 4, sx - 2, sy - 3, sx - 6, sy - 2);
+    g.polygon(pal.outfitShadow, sx - 8, sy + 2, sx, sy, sx - 1, sy + 2, sx - 7, sy + 4);
+    g.polygon(pal.accent, sx - 6, sy - 3, sx + 5, sy - 2, sx + 3, sy + 2, sx - 5, sy);
+    g.polygon(pal.accentGlow, sx - 3, sy + 3, sx, sy + 2, sx + 1, sy, sx + 2, sy + 3, sx + 5, sy + 4, sx + 1, sy + 7);
+    g.box('#ffffff', sx, sy + 2.5, 1.5, 2);
   } else {
-    // Sleek silver-cobalt starlight breastplate + shoulder pauldrons + gem core
-    g.rect(shoulderX - 5, shoulderY - 1, 11, 7, pal.outfitPrimary);
-    g.rect(shoulderX - 4, shoulderY + 5, 9, 4, pal.outfitSecondary);
-    g.rect(shoulderX - 6, shoulderY - 2, 5, 4, pal.outfitPrimary);
-    g.rect(shoulderX + 2, shoulderY - 2, 5, 4, pal.outfitPrimary);
-    g.rect(shoulderX + 1, shoulderY + 1, 3, 3, pal.accentGlow);
-    g.rect(pose.hipX - 5, pose.hipY - 2, 11, 3, pal.accent);
+    g.polygon(pal.outfitSecondary, sx - 4, sy - 2, sx + 5, sy - 2, sx + 2, sy + 6);
+    g.polygon(pal.skinShadow, sx - 2, sy - 4, sx + 4, sy - 3, sx + 2, sy + 2);
+    g.polygon(pal.accent, sx - 6, sy - 2, sx - 4, sy - 2, sx + 2, sy + 6, sx - 2, sy + 3);
+    g.polygon(pal.outfitShadow, x - 4, y - 5, x + 5, y - 9, x + 4, y - 6);
+    g.polygon(pal.accent, x - 5, y - 2, x + 4, y - 6, x, y - 3);
   }
-
-  // 6) Head & distinct original anime pixel hairstyle
-  g.disc(headX, headY, 5.2, pal.skin);
-  g.rect(headX - 4, headY + 1, 3, 3, pal.skinShadow);
-  // Fierce pixel eyes facing right
-  g.rect(headX + 1, headY - 1, 2, 2, '#111827');
-  g.set(headX + 2, headY - 1, '#ffffff');
-  g.rect(headX + 1, headY - 2, 3, 1, pal.hair);
-
-  if (style === 'martial') {
-    // Dynamic spiky martial-artist hair (spikes flare up higher in burst mode!)
-    const spikeBoost = isBurst ? 3 : 0;
-    g.disc(headX - 1, headY - 4, 5, pal.hair);
-    // 5 crisp distinct spikes
-    g.line(headX - 2, headY - 5, headX - 11, headY - 9 - spikeBoost, 3, pal.hair);
-    g.line(headX - 1, headY - 6, headX - 7, headY - 14 - spikeBoost, 3, pal.hair);
-    g.line(headX + 1, headY - 6, headX + 1, headY - 15 - spikeBoost, 3, pal.hair);
-    g.line(headX + 2, headY - 5, headX + 9, headY - 11 - spikeBoost, 2.8, pal.hair);
-    g.line(headX - 4, headY - 2, headX - 11, headY - 2, 2.6, pal.hair);
-    // Hair specular highlights
-    g.line(headX - 1, headY - 8, headX - 4, headY - 12 - spikeBoost, 1.4, pal.hairHighlight);
-    g.line(headX + 1, headY - 8, headX + 5, headY - 10 - spikeBoost, 1.4, pal.hairHighlight);
-  } else {
-    // Swept knight hair + starlight circlet
-    g.disc(headX - 1, headY - 4, 5.2, pal.hair);
-    g.line(headX - 3, headY - 5, headX - 10, headY - 6, 3, pal.hair);
-    g.line(headX - 4, headY - 2, headX - 10, headY + 1, 2.8, pal.hair);
-    g.line(headX + 1, headY - 6, headX + 6, headY - 8, 2.4, pal.hair);
-    g.line(headX - 1, headY - 6, headX - 6, headY - 9, 1.5, pal.hairHighlight);
-    // Circlet headband with glowing star crest
-    g.rect(headX - 4, headY - 5, 10, 2, pal.outfitPrimary);
-    g.rect(headX + 2, headY - 6, 3, 3, pal.accentGlow);
-  }
-
-  // 7) Front arm (drawn on top for clear attack readability)
-  const frontElbowX = (shoulderX + 2 + pose.frontHand[0]) * 0.5;
-  const frontElbowY = (shoulderY + 2 + pose.frontHand[1]) * 0.5 + 1;
-  g.line(shoulderX + 2, shoulderY + 1, frontElbowX, frontElbowY, 4.4, style === 'armor' ? pal.outfitPrimary : pal.skin);
-  g.line(frontElbowX, frontElbowY, pose.frontHand[0], pose.frontHand[1], 4.2, style === 'armor' ? pal.outfitSecondary : pal.skin);
-  // Wristband / gauntlet
-  const wx = (frontElbowX + pose.frontHand[0] * 2) / 3;
-  const wy = (frontElbowY + pose.frontHand[1] * 2) / 3;
-  g.disc(wx, wy, 2.6, style === 'armor' ? pal.outfitPrimary : pal.outfitSecondary);
-  g.disc(pose.frontHand[0], pose.frontHand[1], 2.8, style === 'armor' ? pal.accentGlow : pal.skin);
+  g.polygon(pal.outline, x - 6, y - 3, x + 5, y - 2, x + 5, y + 2, x - 6, y + 1);
+  g.box(armor ? pal.accent : pal.outfitSecondary, x - 5.5, y - 2, 10, 2);
+  g.box(armor ? pal.accentGlow : pal.accent, x + 1, y - 2, 2, 2.5);
+  drawHead(g, x + pose.headOffX, pose.hipY + pose.headOffY - 5, pal, armor, isBurst, anim === 'hurt' || !!pose.knockedFlat);
+  drawArm(g, pose, pal, armor, true);
 
   // Automatic 1px dark outline makes everything pop cleanly against any background!
   g.applyOutline(pal.outline);
+
+  if (pose.knockedFlat || pose.roll) {
+    const flat = document.createElement('canvas');
+    flat.width = g.width;
+    flat.height = g.height;
+    const ctx = flat.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(flat.width / 2, pose.knockedFlat ? (PAD + 51) * RENDER_SCALE : flat.height / 2);
+    if (pose.knockedFlat) ctx.scale(1, 0.78);
+    ctx.rotate(pose.roll ?? -Math.PI / 2);
+    ctx.drawImage(g.toCanvas(), -flat.width / 2, -flat.height / 2);
+    return flat;
+  }
 
   // Crisp luminous overlays drawn after outline so energy effects glow brightly
   const overlays: Array<{ draw: (ctx: CanvasRenderingContext2D) => void }> = [];

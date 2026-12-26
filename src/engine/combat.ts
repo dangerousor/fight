@@ -1,4 +1,7 @@
+import { BLINK_FRAME, CORE_IMPACT, GRAB_END, THROW_IMPACT, skyCore, spiralPose } from './finishers';
+import { getInputDirection, trackMotion } from './input';
 import {
+  ASSIST_PER_BAR,
   ENERGY_PER_BAR,
   GRAVITY,
   GROUND_Y,
@@ -13,6 +16,7 @@ import {
   type AiDifficulty,
   type AssistConfig,
   type CombatEvent,
+  type CommandDirection,
   type Facing,
   type FighterConfig,
   type FighterRuntime,
@@ -28,6 +32,7 @@ import {
   type Rect,
   type SfxId,
   type VfxKind,
+  type WaveFollow,
 } from './types';
 
 export type ConsumeActionCallback = (
@@ -66,12 +71,16 @@ export function createFighterRuntime(
     energy: 100,
     stamina: MAX_STAMINA,
     assistGauge: MAX_ASSIST_GAUGE,
+    assistDelay: 0,
     state: 'idle',
     stateFrame: 0,
     anim: 'idle',
     currentMove: null,
+    moveSerial: 0,
     moveHitIds: new Set<string>(),
     moveConnected: false,
+    assistLinkFrames: 0,
+    motion: { facing, downHeld: false, downFrames: 0, readyFrames: 0 },
     stunFrames: 0,
     invulnFrames: 0,
     dashCooldown: 0,
@@ -79,6 +88,7 @@ export function createFighterRuntime(
     comboCount: 0,
     comboTimer: 0,
     comboDamage: 0,
+    comboMoves: null,
     aiBrainCooldown: 0,
   };
 }
@@ -169,8 +179,9 @@ export function getFighterHurtbox(f: FighterRuntime): Rect {
 }
 
 export function getHitboxWorldRect(f: FighterRuntime, hb: HitboxSpec): Rect {
-  const cx = f.x + f.facing * hb.offsetX;
-  const cy = f.y + hb.offsetY;
+  const origin = f.currentMove?.ultimate === 'skyCore' ? skyCore(f) : f;
+  const cx = origin.x + f.facing * hb.offsetX;
+  const cy = origin.y + hb.offsetY;
   return {
     x: cx - hb.width / 2,
     y: cy - hb.height / 2,
@@ -216,7 +227,7 @@ function spawnVfx(
   duration: number,
   scale = 1,
   extra?: {
-    fighterId?: string;
+    fighterSlot?: PlayerSlot;
     anim?: FighterRuntime['anim'];
     animFrame?: number;
     useAltPalette?: boolean;
@@ -258,6 +269,17 @@ function pushBanner(
   });
 }
 
+function spawnAfterimage(state: MatchState, fighter: FighterRuntime, duration: number): void {
+  spawnVfx(state, 'dashAfterimage', fighter.x, fighter.y, fighter.facing,
+    fighter.config.paletteP1.accentGlow, '#ffffff', duration, 1, {
+      fighterSlot: fighter.slot,
+      anim: fighter.anim,
+      animFrame: fighter.stateFrame,
+      useAltPalette: fighter.useAltPalette,
+      burstActive: fighter.burstFrames > 0,
+    });
+}
+
 function addShake(state: MatchState, frames: number, intensity: number): void {
   state.shakeFrames = Math.max(state.shakeFrames, frames);
   state.shakeIntensity = Math.max(state.shakeIntensity, intensity);
@@ -266,6 +288,7 @@ function addShake(state: MatchState, frames: number, intensity: number): void {
 function spawnProjectileFromSpec(
   state: MatchState,
   ownerSlot: PlayerSlot,
+  sourceMove: number | null,
   originX: number,
   originY: number,
   facing: Facing,
@@ -277,6 +300,7 @@ function spawnProjectileFromSpec(
   state.projectiles.push({
     id: state.nextEntityId++,
     ownerSlot,
+    sourceMove,
     kind: spec.kind,
     x,
     y,
@@ -324,16 +348,35 @@ function startMove(
   if (move.airOnly && fighter.grounded) return false;
   if (move.groundOnly && !fighter.grounded) return false;
 
+  const rushLauncher = fighter.currentMove?.id === 'waveRush' && fighter.moveConnected && move.id === 'upAttack';
   fighter.energy = Math.max(0, fighter.energy - move.energyCost);
   fighter.facing = opponent.x >= fighter.x ? 1 : -1;
   fighter.state = 'attack';
   fighter.stateFrame = 0;
   fighter.anim = move.animation;
+  fighter.comboResume = move.id === 'drive' || move.id === 'cross'
+    ? fighter.currentMove?.nextComboMove ?? fighter.comboResume
+    : undefined;
   fighter.currentMove = move;
+  fighter.target = move.ultimate === 'blinkBlast' || move.ultimate === 'skyCore'
+    ? { x: opponent.x, y: opponent.y }
+    : undefined;
+  fighter.waveFollow = undefined;
+  fighter.moveSerial++;
   fighter.moveHitIds.clear();
   fighter.moveConnected = false;
+  fighter.assistLinkFrames = 0;
+  fighter.motion.downFrames = 0;
+  fighter.motion.readyFrames = 0;
 
-  if (fighter.grounded) {
+  if (move.superFreezeFrames) {
+    // A suspended attack must not keep integrating the jump's launch velocity.
+    fighter.vx = 0;
+    fighter.vy = 0;
+  } else if (rushLauncher) {
+    // Keep closing during startup; the first shot may still be pushing the target away.
+    fighter.vx = fighter.facing * clamp((Math.abs(opponent.x - fighter.x) - 26) * 0.5, 0, 14);
+  } else if (fighter.grounded) {
     fighter.vx *= 0.2;
   }
 
@@ -409,26 +452,11 @@ function triggerDash(
     14,
     isSubstitution ? 1.35 : 1.0
   );
-  spawnVfx(
-    state,
-    'dashAfterimage',
-    fighter.x,
-    fighter.y,
-    fighter.facing,
-    fighter.config.paletteP1.accentGlow,
-    '#ffffff',
-    14,
-    1,
-    {
-      fighterId: fighter.config.id,
-      anim: fighter.anim,
-      animFrame: fighter.stateFrame,
-      useAltPalette: fighter.useAltPalette,
-      burstActive: fighter.burstFrames > 0,
-    }
-  );
+  spawnAfterimage(state, fighter, 14);
 
   if (isSubstitution) {
+    opponent.assistLinkFrames = 0;
+    opponent.moveConnected = false;
     // Classic BVN instant substitution behind opponent
     const behindX = clamp(opponent.x - opponent.facing * 58, STAGE_LEFT + 12, STAGE_RIGHT - 12);
     fighter.x = behindX;
@@ -462,14 +490,24 @@ function triggerDash(
   return true;
 }
 
+export function assistCost(fighter: FighterRuntime): number {
+  const rescue = fighter.state === 'hurt' || (fighter.state === 'block' && fighter.stunFrames > 0);
+  return rescue ? MAX_ASSIST_GAUGE : 2 * ASSIST_PER_BAR;
+}
+
 function triggerAssist(
   state: MatchState,
   fighter: FighterRuntime,
   opponent: FighterRuntime,
   events: CombatEvent[]
-): boolean {
-  if (fighter.assistGauge < MAX_ASSIST_GAUGE) return false;
-  fighter.assistGauge = 0;
+): void {
+  const cost = assistCost(fighter);
+  if (fighter.assistGauge < cost) {
+    pushBanner(state, fighter.slot, `援护不足 · 需要 ${cost / ASSIST_PER_BAR} 格`, undefined, '#fcd34d', 38);
+    return;
+  }
+  fighter.assistGauge -= cost;
+  fighter.assistDelay = 120;
 
   const facing: Facing = opponent.x >= fighter.x ? 1 : -1;
   const spawnX = clamp(
@@ -504,13 +542,23 @@ function triggerAssist(
   pushBanner(
     state,
     fighter.slot,
-    `援护 · ${fighter.assistConfig.name}`,
+    `${cost === MAX_ASSIST_GAUGE ? '解围' : '援护'} · ${fighter.assistConfig.name} −${cost / ASSIST_PER_BAR} 格`,
     fighter.assistConfig.skillLabel,
     fighter.assistConfig.colorPrimary,
     56
   );
   events.push({ type: 'sfx', sfx: 'assistCall' });
-  return true;
+}
+
+function isForward(direction: CommandDirection, facing: Facing): boolean {
+  return direction === (facing === 1 ? 'right' : 'left');
+}
+
+function waveRoute(direction: CommandDirection, facing: Facing): WaveFollow | undefined {
+  if (direction === 'neutral') return undefined;
+  if (direction === 'up') return 'waveRise';
+  if (direction === 'down') return 'waveSkim';
+  return isForward(direction, facing) ? 'waveRush' : 'waveRetreat';
 }
 
 function tryPickAttackMove(fighter: FighterRuntime, input: InputSnapshot): { moveId: MoveId; consumedKey: 'attack' | 'special' | 'superBtn' } | null {
@@ -519,6 +567,7 @@ function tryPickAttackMove(fighter: FighterRuntime, input: InputSnapshot): { mov
     fighter.energy >= MAX_ENERGY &&
     fighter.burstFrames <= 0 &&
     fighter.grounded &&
+    !fighter.currentMove &&
     input.attack &&
     input.jump &&
     (input.attackPressed || input.jumpPressed)
@@ -528,8 +577,9 @@ function tryPickAttackMove(fighter: FighterRuntime, input: InputSnapshot): { mov
 
   // 2) Super (I / 5)
   if (input.superPressed) {
-    if ((input.up || input.down) && fighter.energy >= MAX_ENERGY) {
-      return { moveId: 'super3', consumedKey: 'superBtn' };
+    const direction = input.superDirection ?? getInputDirection(input);
+    if (direction === 'up' || direction === 'down') {
+      return { moveId: direction === 'up' ? 'superUp' : 'superDown', consumedKey: 'superBtn' };
     }
     if (fighter.energy >= ENERGY_PER_BAR) {
       return { moveId: 'super1', consumedKey: 'superBtn' };
@@ -539,20 +589,39 @@ function tryPickAttackMove(fighter: FighterRuntime, input: InputSnapshot): { mov
   // 3) Special (U / 4)
   if (input.specialPressed) {
     if (!fighter.grounded) return { moveId: 'airSpecial', consumedKey: 'special' };
-    if (input.up) return { moveId: 'specialUp', consumedKey: 'special' };
-    if (input.down) return { moveId: 'specialDown', consumedKey: 'special' };
+    const direction = input.specialDirection ?? getInputDirection(input);
+    if (direction === 'up') return { moveId: 'specialUp', consumedKey: 'special' };
+    if (fighter.motion.readyFrames > 0) return { moveId: 'specialMotion', consumedKey: 'special' };
+    if (direction === 'down') return { moveId: 'specialDown', consumedKey: 'special' };
+    if (direction === 'left' || direction === 'right') {
+      const forward = isForward(direction, fighter.motion.facing);
+      return { moveId: forward ? 'specialForward' : 'specialBack', consumedKey: 'special' };
+    }
     return { moveId: 'specialNeutral', consumedKey: 'special' };
   }
 
   // 4) Normal attack (J / 1)
   if (input.attackPressed) {
     if (!fighter.grounded) return { moveId: 'airAttack', consumedKey: 'attack' };
-    if (input.up) return { moveId: 'upAttack', consumedKey: 'attack' };
-    if (input.down) return { moveId: 'downAttack', consumedKey: 'attack' };
+    const direction = input.attackDirection ?? getInputDirection(input);
+    if (direction === 'up') return { moveId: 'upAttack', consumedKey: 'attack' };
+    if (direction === 'down') return { moveId: 'downAttack', consumedKey: 'attack' };
     return { moveId: 'light1', consumedKey: 'attack' };
   }
 
   return null;
+}
+
+function chaseLauncher(fighter: FighterRuntime, opponent: FighterRuntime, events: CombatEvent[]): void {
+  fighter.currentMove = null;
+  fighter.jumpsUsed++;
+  fighter.state = 'jump';
+  fighter.anim = 'jump';
+  fighter.stateFrame = 0;
+  const gap = opponent.x - fighter.x - fighter.facing * 24;
+  fighter.vx = clamp(opponent.vx + gap * 0.13, -7, 7);
+  fighter.vy = clamp(opponent.vy - 1.6, -10, -2);
+  events.push({ type: 'sfx', sfx: 'jump' });
 }
 
 function handleFighterControl(
@@ -570,9 +639,8 @@ function handleFighterControl(
     fighter.state !== 'defeat' &&
     fighter.state !== 'victory'
   ) {
-    if (triggerAssist(state, fighter, opponent, events)) {
-      consumeInput?.(fighter.slot, 'assist');
-    }
+    triggerAssist(state, fighter, opponent, events);
+    consumeInput?.(fighter.slot, 'assist');
   }
 
   // Substitution escape out of hurt / block stun!
@@ -583,56 +651,76 @@ function handleFighterControl(
     }
   }
 
-  // Attack state handling + cancel windows
+  let picked = tryPickAttackMove(fighter, input);
+  if (picked && fighter.config.moves[picked.moveId].ultimate && fighter.energy < MAX_ENERGY) {
+    pushBanner(state, fighter.slot, '气不足 · 需要 3 格', undefined, '#fcd34d', 38);
+    consumeInput?.(fighter.slot, 'superBtn');
+    picked = null;
+  }
+
   if (fighter.state === 'attack' && fighter.currentMove) {
     const move = fighter.currentMove;
+    if (move.superFreezeFrames) return;
+    // Input may arrive during wind-up. Commit the original shot before
+    // spending the queued second press, even when the first shot misses.
+    if (move.id === 'specialNeutral' && move.projectiles?.length) {
+      if (input.specialPressed && !fighter.waveFollow) {
+        fighter.waveFollow = waveRoute(input.specialDirection ?? getInputDirection(input), fighter.motion.facing);
+        if (fighter.waveFollow) consumeInput?.(fighter.slot, 'special');
+      }
+      if (fighter.waveFollow) {
+        if (fighter.stateFrame >= move.projectiles[0].frame) {
+          startMove(state, fighter, opponent, fighter.config.moves[fighter.waveFollow]);
+        }
+        return;
+      }
+    }
     const inTimedCancel =
       move.cancelStart !== undefined &&
       move.cancelEnd !== undefined &&
       fighter.stateFrame >= move.cancelStart &&
       fighter.stateFrame <= move.cancelEnd;
-    const inCancelWindow = inTimedCancel || (fighter.moveConnected && fighter.stateFrame >= 4);
-
-    if (inCancelWindow) {
-      // Cancel into super / special / next combo / dash
-      if (input.dashPressed && fighter.moveConnected) {
-        if (triggerDash(state, fighter, opponent, input, events, false)) {
-          consumeInput?.(fighter.slot, 'dash');
-          return;
-        }
+    const hit = fighter.moveConnected && fighter.stateFrame <= (move.cancelEnd ?? move.totalFrames);
+    const relay = fighter.assistLinkFrames > 0 && opponent.state === 'hurt';
+    if (!inTimedCancel && !hit && !relay) return;
+    if (fighter.comboResume && (!hit || !inTimedCancel) && !relay) return;
+    if (input.dashPressed && (hit || relay) && triggerDash(state, fighter, opponent, input, events, false)) {
+      consumeInput?.(fighter.slot, 'dash');
+      return;
+    }
+    if (hit && move.id === 'upAttack' && !fighter.grounded && fighter.jumpsUsed < 2 &&
+        opponent.state === 'hurt' && input.jumpPressed) {
+      chaseLauncher(fighter, opponent, events);
+      consumeInput?.(fighter.slot, 'jump');
+      return;
+    }
+    if (!picked) return;
+    const follow = move.nextComboMove ?? fighter.comboResume;
+    const air = move.id === 'airAttack' || move.id === 'airFollow';
+    const direction = input.attackDirection ?? getInputDirection(input);
+    let next: MoveId | undefined;
+    if (picked.consumedKey === 'superBtn') {
+      next = picked.moveId;
+    } else if (picked.consumedKey === 'special' && hit && (follow || move.id === 'light5' || air)) {
+      next = picked.moveId;
+    } else if (picked.moveId === 'light1' && follow) {
+      next = follow;
+      if (hit && (direction === 'left' || direction === 'right')) {
+        const branch = isForward(direction, fighter.motion.facing) ? 'drive' : 'cross';
+        if (!fighter.comboMoves?.has(branch)) next = branch;
       }
-      if (input.superPressed) {
-        const superId: MoveId | null =
-          (input.up || input.down) && fighter.energy >= MAX_ENERGY
-            ? 'super3'
-            : fighter.energy >= ENERGY_PER_BAR
-              ? 'super1'
-              : null;
-        if (superId && startMove(state, fighter, opponent, fighter.config.moves[superId])) {
-          consumeInput?.(fighter.slot, 'superBtn');
-          return;
-        }
-      }
-      if (input.specialPressed && fighter.moveConnected && move.id.startsWith('light')) {
-        const specialId: MoveId = !fighter.grounded
-          ? 'airSpecial'
-          : input.up
-            ? 'specialUp'
-            : input.down
-              ? 'specialDown'
-              : 'specialNeutral';
-        if (startMove(state, fighter, opponent, fighter.config.moves[specialId])) {
-          consumeInput?.(fighter.slot, 'special');
-          return;
-        }
-      }
-      if (input.attackPressed && move.nextComboMove) {
-        const nextMove = fighter.config.moves[move.nextComboMove];
-        if (startMove(state, fighter, opponent, nextMove)) {
-          consumeInput?.(fighter.slot, 'attack');
-          return;
-        }
-      }
+    } else if (picked.moveId === 'airAttack' && hit && air) {
+      if (direction === 'down') next = 'airSpike';
+      else if (move.id === 'airAttack') next = 'airFollow';
+    } else if (picked.moveId === 'upAttack' && hit &&
+        (follow || (move.launcherCancelFrame !== undefined && fighter.stateFrame >= move.launcherCancelFrame))) {
+      next = 'upAttack';
+    } else if (follow && picked.moveId === 'downAttack') {
+      next = picked.moveId;
+    }
+    if (!next && relay) next = picked.moveId;
+    if (next && startMove(state, fighter, opponent, fighter.config.moves[next])) {
+      consumeInput?.(fighter.slot, picked.consumedKey);
     }
     return;
   }
@@ -663,7 +751,6 @@ function handleFighterControl(
   }
 
   // Attacks / Specials / Supers / Burst
-  const picked = tryPickAttackMove(fighter, input);
   if (picked) {
     const move = fighter.config.moves[picked.moveId];
     if (startMove(state, fighter, opponent, move)) {
@@ -731,6 +818,19 @@ function handleFighterControl(
   }
 }
 
+function blinkAcross(state: MatchState, fighter: FighterRuntime, x: number, distance: number): void {
+  spawnAfterimage(state, fighter, 13);
+  const behind = x + fighter.facing * distance;
+  if (behind >= STAGE_LEFT && behind <= STAGE_RIGHT) {
+    fighter.x = behind;
+    fighter.facing = fighter.facing === 1 ? -1 : 1;
+  } else {
+    fighter.x = x - fighter.facing * distance;
+  }
+  fighter.vx = 0;
+  spawnVfx(state, 'dashRing', fighter.x, fighter.y - 24, fighter.facing, '#f0fbff', '#ffffff', 11);
+}
+
 function updateFighterStateAndPhysics(
   state: MatchState,
   fighter: FighterRuntime,
@@ -740,6 +840,7 @@ function updateFighterStateAndPhysics(
   fighter.stateFrame += 1;
   if (fighter.invulnFrames > 0) fighter.invulnFrames -= 1;
   if (fighter.dashCooldown > 0) fighter.dashCooldown -= 1;
+  if (fighter.assistLinkFrames > 0) fighter.assistLinkFrames -= 1;
   if (fighter.burstFrames > 0) {
     fighter.burstFrames -= 1;
     if (state.frameCount % 6 === 0) {
@@ -762,8 +863,13 @@ function updateFighterStateAndPhysics(
     const staminaRegen = state.mode === 'training' ? 1.6 : fighter.state === 'block' ? 0.16 : 0.42;
     fighter.stamina = Math.min(MAX_STAMINA, fighter.stamina + staminaRegen);
 
-    const assistRegen = state.mode === 'training' ? 1.4 : 0.2;
-    fighter.assistGauge = Math.min(MAX_ASSIST_GAUGE, fighter.assistGauge + assistRegen);
+    if (fighter.assistDelay > 0) {
+      fighter.assistDelay--;
+    } else if (fighter.assistGauge < MAX_ASSIST_GAUGE) {
+      // Integer points avoid a nearly-full segment failing an exact spend.
+      fighter.assistGauge++;
+      fighter.assistDelay = state.mode === 'training' ? 1 : 4;
+    }
 
     if (state.mode === 'training') {
       fighter.energy = Math.min(MAX_ENERGY, fighter.energy + 1.2);
@@ -783,6 +889,7 @@ function updateFighterStateAndPhysics(
     if (fighter.comboTimer === 0) {
       fighter.comboCount = 0;
       fighter.comboDamage = 0;
+      fighter.comboMoves = null;
     }
   }
 
@@ -801,24 +908,7 @@ function updateFighterStateAndPhysics(
   // State-specific timelines
   if (fighter.state === 'dash') {
     if (fighter.stateFrame % 2 === 0) {
-      spawnVfx(
-        state,
-        'dashAfterimage',
-        fighter.x,
-        fighter.y,
-        fighter.facing,
-        fighter.config.paletteP1.accentGlow,
-        '#ffffff',
-        10,
-        1,
-        {
-          fighterId: fighter.config.id,
-          anim: 'dash',
-          animFrame: fighter.stateFrame,
-          useAltPalette: fighter.useAltPalette,
-          burstActive: fighter.burstFrames > 0,
-        }
-      );
+      spawnAfterimage(state, fighter, 10);
     }
     if (fighter.stateFrame >= fighter.config.dashFrames) {
       fighter.vx *= 0.35;
@@ -828,6 +918,21 @@ function updateFighterStateAndPhysics(
     }
   } else if (fighter.state === 'attack' && fighter.currentMove) {
     const move = fighter.currentMove;
+    if (move.id === 'cross' && fighter.stateFrame === 3 && opponent.state === 'hurt') {
+      blinkAcross(state, fighter, opponent.x, 32);
+    }
+    if (move.ultimate === 'blinkBlast' && fighter.stateFrame === BLINK_FRAME && fighter.target) {
+      blinkAcross(state, fighter, fighter.target.x, 46);
+      fighter.y = fighter.target.y;
+      fighter.grounded = fighter.y >= GROUND_Y;
+    }
+    if (move.ultimate === 'spiralThrow' && fighter.stateFrame > GRAB_END && fighter.stateFrame <= THROW_IMPACT &&
+        (!fighter.moveConnected || opponent.state !== 'hurt')) {
+      fighter.stateFrame = THROW_IMPACT + 1;
+      fighter.target = undefined;
+      fighter.vx = 0;
+      if (!fighter.grounded) fighter.vy = 6;
+    }
     const f = fighter.stateFrame;
 
     if (move.invulnStart !== undefined && move.invulnEnd !== undefined) {
@@ -850,6 +955,14 @@ function updateFighterStateAndPhysics(
       }
     }
 
+    if ((move.ultimate || move.id === 'waveRush') && f % 2 === 0 && Math.abs(fighter.vx) + Math.abs(fighter.vy) > 5) {
+      spawnAfterimage(state, fighter, 9);
+    }
+    if (move.ultimate === 'skyCore' && f === CORE_IMPACT && fighter.target) {
+      spawnVfx(state, 'groundCrack', fighter.target.x, GROUND_Y, fighter.facing, '#94ecff', '#ffffff', 23, 2.2);
+      addShake(state, 10, 5);
+    }
+
     if (move.sfxEvents) {
       for (const se of move.sfxEvents) {
         if (se.frame === f) {
@@ -870,7 +983,8 @@ function updateFighterStateAndPhysics(
             ve.color,
             ve.secondaryColor ?? '#ffffff',
             ve.duration,
-            ve.scale ?? 1
+            ve.scale ?? 1,
+            { fighterSlot: fighter.slot }
           );
         }
       }
@@ -879,12 +993,12 @@ function updateFighterStateAndPhysics(
     if (move.projectiles) {
       for (const ps of move.projectiles) {
         if (ps.frame === f) {
-          spawnProjectileFromSpec(state, fighter.slot, fighter.x, fighter.y, fighter.facing, ps, events);
+          spawnProjectileFromSpec(state, fighter.slot, fighter.moveSerial, fighter.x, fighter.y, fighter.facing, ps, events);
         }
       }
     }
 
-    if (fighter.grounded && !move.velocityEvents?.some((v) => v.frame === f)) {
+    if (fighter.grounded && !move.ultimate && !move.velocityEvents?.some((v) => v.frame === f)) {
       fighter.vx *= 0.8;
     }
 
@@ -929,11 +1043,10 @@ function updateFighterStateAndPhysics(
 
   // Gravity & integration
   if (!fighter.grounded) {
-    // Beams & dash briefly suspend gravity
     const suspendGravity =
       fighter.state === 'dash' ||
       (fighter.state === 'attack' &&
-        (fighter.currentMove?.id === 'super1' || fighter.currentMove?.id === 'super3'));
+        (fighter.currentMove?.id === 'super1' || fighter.currentMove?.ultimate));
     if (!suspendGravity) {
       fighter.vy += GRAVITY;
     }
@@ -992,6 +1105,7 @@ function applyHitToDefender(
   attacker: FighterRuntime,
   defender: FighterRuntime,
   params: {
+    meleeMove?: MoveId;
     damage: number;
     chipDamage: number;
     hitstun: number;
@@ -1011,8 +1125,8 @@ function applyHitToDefender(
     sparkColor: string;
   },
   events: CombatEvent[]
-): void {
-  if (defender.invulnFrames > 0 || defender.state === 'defeat') return;
+): boolean {
+  if (defender.invulnFrames > 0 || defender.state === 'defeat') return false;
 
   const isBlocking = defender.state === 'block' && defender.facing !== params.attackDir;
   const burstDamageMult = attacker.burstFrames > 0 ? 1.24 : 1;
@@ -1024,11 +1138,10 @@ function applyHitToDefender(
     defender.vx = params.attackDir * params.knockbackX * 0.55;
     attacker.energy = Math.min(MAX_ENERGY, attacker.energy + Math.round(params.energyGainAttacker * 0.5));
     defender.energy = Math.min(MAX_ENERGY, defender.energy + Math.round(params.energyGainDefender * 0.7));
-    defender.assistGauge = Math.min(MAX_ASSIST_GAUGE, defender.assistGauge + 3);
     state.hitstopFrames = Math.max(state.hitstopFrames, Math.max(2, Math.floor(params.hitstop * 0.65)));
     spawnVfx(state, 'blockSpark', params.impactX, params.impactY, params.attackDir, '#93c5fd', '#ffffff', 12, 1);
     events.push({ type: 'sfx', sfx: 'block' });
-    return;
+    return false;
   }
 
   // Guard broken!
@@ -1037,7 +1150,18 @@ function applyHitToDefender(
     events.push({ type: 'sfx', sfx: 'guardBreak' });
   }
 
-  // Combo scaling prevents infinite 100-0 touch-of-death while keeping combos juicy
+  defender.assistLinkFrames = 0;
+  // The old hit count may still be on screen after the opponent could act.
+  if (!attacker.comboMoves) {
+    attacker.comboCount = 0;
+    attacker.comboDamage = 0;
+    attacker.comboMoves = new Set();
+  }
+  // Repeating a starter in the same uninterrupted string ends the juggle.
+  // Later hitboxes of a single multihit move are not new starters.
+  const repeat = params.meleeMove && !attacker.moveConnected && attacker.comboMoves.has(params.meleeMove);
+  if (params.meleeMove) attacker.comboMoves.add(params.meleeMove);
+  const knockdown = params.knockdown || repeat;
   const comboStep = attacker.comboCount;
   const scale = comboStep <= 2 ? 1 : Math.max(0.45, 1 - (comboStep - 2) * 0.08);
   const rawDamage = Math.max(4, Math.round(params.damage * burstDamageMult * scale));
@@ -1045,7 +1169,6 @@ function applyHitToDefender(
   defender.hp = Math.max(0, defender.hp - rawDamage);
   attacker.energy = Math.min(MAX_ENERGY, attacker.energy + params.energyGainAttacker);
   defender.energy = Math.min(MAX_ENERGY, defender.energy + params.energyGainDefender);
-  defender.assistGauge = Math.min(MAX_ASSIST_GAUGE, defender.assistGauge + 5);
 
   attacker.comboCount += 1;
   attacker.comboDamage += rawDamage;
@@ -1054,7 +1177,7 @@ function applyHitToDefender(
   const hasArmor =
     defender.state === 'attack' &&
     defender.currentMove?.superArmor === true &&
-    !params.knockdown &&
+    !knockdown &&
     defender.hp > 0;
 
   if (!hasArmor) {
@@ -1062,11 +1185,11 @@ function applyHitToDefender(
     defender.facing = -params.attackDir as Facing;
     defender.vx = params.attackDir * params.knockbackX;
 
-    if (defender.hp <= 0 || params.knockdown) {
+    if (defender.hp <= 0 || knockdown) {
       defender.state = 'knockdown';
       defender.anim = 'knockdown';
       defender.stateFrame = 0;
-      defender.vy = Math.min(-5.2, params.knockbackY);
+      defender.vy = !defender.grounded && params.knockbackY > 0 ? params.knockbackY : Math.min(-5.2, params.knockbackY);
       defender.grounded = false;
       defender.stunFrames = params.hitstun + 10;
     } else if (params.launches || !defender.grounded || params.knockbackY < -1.5) {
@@ -1098,6 +1221,7 @@ function applyHitToDefender(
     params.damage >= 45 ? 1.25 : 1.0
   );
   events.push({ type: 'sfx', sfx: params.sfx });
+  return true;
 }
 
 function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void {
@@ -1110,21 +1234,24 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
   for (const [attacker, defender] of pairs) {
     if (attacker.state !== 'attack' || !attacker.currentMove) continue;
     const move = attacker.currentMove;
+    if (defender.state === 'knockdown' && !move.ultimate) continue;
     const hurtRect = getFighterHurtbox(defender);
 
     for (const hb of move.hitboxes) {
       if (attacker.stateFrame < hb.startFrame || attacker.stateFrame > hb.endFrame) continue;
       if (attacker.moveHitIds.has(hb.id)) continue;
+      if (move.ultimate === 'spiralThrow' && hb.startFrame === THROW_IMPACT &&
+          (!attacker.moveConnected || defender.state !== 'hurt')) continue;
 
       const hitRect = getHitboxWorldRect(attacker, hb);
-      if (rectsOverlap(hitRect, hurtRect)) {
+      if (defender.invulnFrames === 0 && rectsOverlap(hitRect, hurtRect)) {
         attacker.moveHitIds.add(hb.id);
-        attacker.moveConnected = true;
-        applyHitToDefender(
+        const connected = applyHitToDefender(
           state,
           attacker,
           defender,
           {
+            meleeMove: move.id,
             damage: hb.damage,
             chipDamage: hb.chipDamage ?? Math.max(2, Math.round(hb.damage * 0.14)),
             hitstun: hb.hitstun,
@@ -1145,6 +1272,19 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
           },
           events
         );
+        if (connected) {
+          attacker.moveConnected = true;
+          if (move.ultimate === 'spiralThrow' && hb.endFrame === GRAB_END) {
+            attacker.stateFrame = GRAB_END;
+            attacker.vx = 0;
+            attacker.target = {
+              x: clamp((attacker.x + defender.x) / 2, STAGE_LEFT + 15, STAGE_RIGHT - 15),
+              y: Math.min(attacker.y, defender.y),
+            };
+          } else if (move.ultimate === 'spiralThrow') {
+            spawnVfx(state, 'groundCrack', defender.x, GROUND_Y, attacker.facing, '#9edfff', '#fff4c7', 20, 1.8);
+          }
+        }
       }
     }
   }
@@ -1169,7 +1309,7 @@ function updateAssists(state: MatchState, events: CombatEvent[]): void {
         1.15
       );
       for (const ps of a.config.projectiles) {
-        spawnProjectileFromSpec(state, a.ownerSlot, a.x, a.y, a.facing, ps, events);
+        spawnProjectileFromSpec(state, a.ownerSlot, null, a.x, a.y, a.facing, ps, events);
       }
     }
 
@@ -1190,7 +1330,7 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
       p.x = owner.x + owner.facing * p.anchorOffsetX;
       p.y = owner.y + p.anchorOffsetY;
       p.facing = owner.facing;
-      if (owner.state !== 'attack') {
+      if (owner.state !== 'attack' || p.sourceMove !== owner.moveSerial) {
         state.projectiles.splice(i, 1);
         continue;
       }
@@ -1210,13 +1350,14 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
     const pRect = getProjectileRect(p);
     const hurtRect = getFighterHurtbox(defender);
 
-    if (p.hitCooldown <= 0 && p.hitsRemaining > 0 && rectsOverlap(pRect, hurtRect)) {
+    const canFollowKnockdown = p.sourceMove === owner.moveSerial && owner.currentMove?.id === 'super1';
+    if (defender.state === 'knockdown' && !canFollowKnockdown) continue;
+    if (defender.invulnFrames === 0 && p.hitCooldown <= 0 && p.hitsRemaining > 0 && rectsOverlap(pRect, hurtRect)) {
       p.hitsRemaining -= 1;
       p.hitCooldown = p.hitIntervalFrames;
-      owner.moveConnected = true;
-
       const isFinalHit = p.hitsRemaining === 0;
-      applyHitToDefender(
+      const assistLaunch = p.sourceMove === null && p.kind === 'shockwave' && defender.state === 'hurt';
+      const connected = applyHitToDefender(
         state,
         owner,
         defender,
@@ -1225,22 +1366,27 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
           chipDamage: p.chipDamage,
           hitstun: p.hitstun,
           blockstun: p.blockstun,
-          knockbackX: isFinalHit ? p.knockbackX : p.knockbackX * 0.42,
+          knockbackX: assistLaunch ? 2 : isFinalHit ? p.knockbackX : p.knockbackX * 0.42,
           knockbackY: isFinalHit ? p.knockbackY : Math.min(0, p.knockbackY * 0.35),
           hitstop: p.hitstop,
-          energyGainAttacker: p.kind === 'beam' || p.kind === 'comet' ? 3 : 8,
+          energyGainAttacker: p.kind === 'beam' ? 3 : 8,
           energyGainDefender: 8,
           attackDir: p.facing,
           impactX: defender.x - p.facing * 8,
           impactY: Math.max(defender.y - defender.config.hurtboxHeight + 8, Math.min(defender.y - 10, p.y)),
           launches: p.launches && isFinalHit,
-          knockdown: p.knockdown && isFinalHit,
+          knockdown: !assistLaunch && p.knockdown && isFinalHit,
           guardBreak: p.guardBreak,
-          sfx: p.kind === 'comet' ? 'cometImpact' : p.kind === 'beam' ? 'hitSuper' : 'hitLight',
+          sfx: p.kind === 'beam' ? 'hitSuper' : 'hitLight',
           sparkColor: p.colorPrimary,
         },
         events
       );
+      if (connected && p.sourceMove === null) {
+        owner.assistLinkFrames = 12;
+      } else if (connected && owner.state === 'attack' && owner.moveSerial === p.sourceMove) {
+        owner.moveConnected = true;
+      }
 
       if (!p.piercing && p.hitsRemaining <= 0) {
         spawnVfx(state, 'explosion', p.x, p.y, p.facing, p.colorPrimary, p.colorSecondary, 14, 0.9);
@@ -1253,6 +1399,31 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
 function separateFighters(state: MatchState): void {
   const [p1, p2] = state.fighters;
   if (p1.state === 'dash' || p2.state === 'dash') return;
+  // Apply the paired trajectory after both physics steps so 1P and 2P
+  // share the same pivot. A substitution or interrupted grab releases it.
+  for (const actor of state.fighters) {
+    if (actor.currentMove?.ultimate !== 'spiralThrow' || !actor.moveConnected || !actor.target) continue;
+    const victim = actor === p1 ? p2 : p1;
+    if (victim.state !== 'hurt') continue;
+    const pose = spiralPose(actor);
+    if (pose) {
+      actor.x = pose.x - pose.dx;
+      actor.y = pose.y - pose.dy;
+      victim.x = pose.x + pose.dx;
+      victim.y = pose.y + pose.dy;
+      actor.grounded = victim.grounded = false;
+      actor.vx = actor.vy = victim.vx = victim.vy = 0;
+      return;
+    }
+    if (actor.stateFrame === THROW_IMPACT) {
+      actor.x = actor.target.x - actor.facing * 13;
+      victim.x = actor.target.x + actor.facing * 13;
+      actor.y = GROUND_Y;
+      actor.grounded = true;
+      victim.y = GROUND_Y - 4;
+      return;
+    }
+  }
   const verticalOverlap = Math.abs(p1.y - p2.y) < 34;
   if (!verticalOverlap) return;
 
@@ -1269,8 +1440,9 @@ function separateFighters(state: MatchState): void {
 
 function updateVfxAndBanners(state: MatchState): void {
   for (let i = state.vfx.length - 1; i >= 0; i--) {
-    state.vfx[i].frame += 1;
-    if (state.vfx[i].frame >= state.vfx[i].duration) {
+    const v = state.vfx[i];
+    v.frame += 1;
+    if (v.frame >= v.duration) {
       state.vfx.splice(i, 1);
     }
   }
@@ -1313,6 +1485,13 @@ export function stepMatch(
 ): CombatEvent[] {
   const events: CombatEvent[] = [];
   state.frameCount += 1;
+
+  if (state.phase === 'fighting' && !state.superCutIn.active) {
+    for (const f of state.fighters) {
+      const opponent = state.fighters[f.slot === 0 ? 1 : 0];
+      trackMotion(f, opponent.x >= f.x ? 1 : -1, inputs[f.slot]);
+    }
+  }
 
   if (state.shakeFrames > 0) {
     state.shakeFrames -= 1;
@@ -1403,6 +1582,11 @@ export function stepMatch(
   const [p1, p2] = state.fighters;
   handleFighterControl(state, p1, p2, inputs[0], events, consumeInput);
   handleFighterControl(state, p2, p1, inputs[1], events, consumeInput);
+
+  // Test for an actual input opportunity, not the last frame of stun expiring
+  // during physics just before another hit arrives.
+  if (p2.state !== 'hurt' && p2.state !== 'knockdown') p1.comboMoves = null;
+  if (p1.state !== 'hurt' && p1.state !== 'knockdown') p2.comboMoves = null;
 
   updateFighterStateAndPhysics(state, p1, p2, events);
   updateFighterStateAndPhysics(state, p2, p1, events);

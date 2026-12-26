@@ -1,5 +1,6 @@
 export const LOGIC_WIDTH = 480;
 export const LOGIC_HEIGHT = 270;
+export const RENDER_SCALE = 2;
 export const WORLD_WIDTH = 920;
 export const STAGE_LEFT = 52;
 export const STAGE_RIGHT = WORLD_WIDTH - 52;
@@ -10,12 +11,14 @@ export const FIXED_DT = 1 / 60;
 export const MAX_ENERGY = 300;
 export const ENERGY_PER_BAR = 100;
 export const MAX_STAMINA = 100;
-export const MAX_ASSIST_GAUGE = 100;
+export const ASSIST_PER_BAR = 100;
+export const MAX_ASSIST_GAUGE = 3 * ASSIST_PER_BAR;
 export const ROUND_SECONDS = 99;
 export const WINS_REQUIRED = 2;
 
 export type Facing = 1 | -1;
 export type PlayerSlot = 0 | 1;
+export type CommandDirection = 'up' | 'down' | 'left' | 'right' | 'neutral';
 
 export type GameMode = 'ai' | 'pvp' | 'training';
 export type AiDifficulty = 'easy' | 'normal' | 'hard';
@@ -33,10 +36,23 @@ export type FighterAnimKey =
   | 'light1'
   | 'light2'
   | 'light3'
+  | 'light4'
+  | 'light5'
+  | 'drive'
+  | 'cross'
   | 'upAttack'
   | 'downAttack'
   | 'airAttack'
+  | 'airFollow'
+  | 'airSpike'
+  | 'waveRise'
+  | 'waveSkim'
   | 'special'
+  | 'advance'
+  | 'retreat'
+  | 'command'
+  | 'superUp'
+  | 'superDown'
   | 'barrage'
   | 'charge'
   | 'beam'
@@ -61,16 +77,30 @@ export type MoveId =
   | 'light1'
   | 'light2'
   | 'light3'
+  | 'light4'
+  | 'light5'
+  | 'drive'
+  | 'cross'
   | 'upAttack'
   | 'downAttack'
   | 'airAttack'
+  | 'airFollow'
+  | 'airSpike'
+  | WaveFollow
   | 'specialNeutral'
   | 'specialUp'
   | 'specialDown'
+  | 'specialForward'
+  | 'specialBack'
+  | 'specialMotion'
   | 'airSpecial'
   | 'super1'
-  | 'super3'
+  | 'superUp'
+  | 'superDown'
   | 'burst';
+
+export type WaveFollow = 'waveRise' | 'waveSkim' | 'waveRush' | 'waveRetreat';
+export type GuideMoveId = Exclude<MoveId, 'light2' | 'light3' | 'light4' | 'light5'>;
 
 export type SfxId =
   | 'swingLight'
@@ -116,6 +146,10 @@ export interface InputSnapshot {
   specialPressed: boolean;
   superPressed: boolean;
   assistPressed: boolean;
+  attackDirection?: CommandDirection;
+  specialDirection?: CommandDirection;
+  superDirection?: CommandDirection;
+  resetMotion?: boolean;
 }
 
 export interface HitboxSpec {
@@ -142,7 +176,7 @@ export interface HitboxSpec {
   sparkColor?: string;
 }
 
-export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'comet' | 'windBlade' | 'shockwave';
+export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'windBlade' | 'shockwave' | 'groundWave';
 
 export interface ProjectileSpawnSpec {
   frame: number;
@@ -214,6 +248,7 @@ export interface MoveDef {
   groundOnly?: boolean;
   energyCost: number;
   requiresFullEnergy?: boolean;
+  ultimate?: 'blinkBlast' | 'skyCore' | 'meteorRush' | 'spiralThrow';
   superFreezeFrames?: number;
   superTheme?: 'flame' | 'star';
   superBannerText?: string;
@@ -224,6 +259,7 @@ export interface MoveDef {
   cancelStart?: number;
   cancelEnd?: number;
   nextComboMove?: MoveId;
+  launcherCancelFrame?: number;
   velocityEvents?: VelocityEvent[];
   hitboxes: HitboxSpec[];
   projectiles?: ProjectileSpawnSpec[];
@@ -267,7 +303,7 @@ export interface FighterConfig {
   paletteP2: FighterPalette;
   burstPalette: FighterPalette;
   moves: Record<MoveId, MoveDef>;
-  moveListSummary: Array<{ input: string; name: string; note: string }>;
+  moveListSummary: Record<GuideMoveId, string>;
   externalSpriteUrl?: string;
 }
 
@@ -304,12 +340,19 @@ export interface FighterRuntime {
   energy: number;
   stamina: number;
   assistGauge: number;
+  assistDelay: number;
   state: FighterStateKind;
   stateFrame: number;
   anim: FighterAnimKey;
   currentMove: MoveDef | null;
+  target?: { x: number; y: number };
+  comboResume?: MoveId;
+  waveFollow?: WaveFollow;
+  moveSerial: number;
   moveHitIds: Set<string>;
   moveConnected: boolean;
+  assistLinkFrames: number;
+  motion: { facing: Facing; downHeld: boolean; downFrames: number; readyFrames: number };
   stunFrames: number;
   invulnFrames: number;
   dashCooldown: number;
@@ -317,12 +360,15 @@ export interface FighterRuntime {
   comboCount: number;
   comboTimer: number;
   comboDamage: number;
+  comboMoves: Set<MoveId> | null;
   aiBrainCooldown: number;
 }
 
 export interface ProjectileEntity {
   id: number;
   ownerSlot: PlayerSlot;
+  /** Owner's attack serial, or null for an independent assist. */
+  sourceMove: number | null;
   kind: ProjectileKind;
   x: number;
   y: number;
@@ -376,7 +422,7 @@ export interface VfxEntity {
   frame: number;
   duration: number;
   scale: number;
-  fighterId?: string;
+  fighterSlot?: PlayerSlot;
   anim?: FighterAnimKey;
   animFrame?: number;
   useAltPalette?: boolean;
