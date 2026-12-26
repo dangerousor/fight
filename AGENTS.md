@@ -1,0 +1,29 @@
+# 星炎乱斗 · 接手指南
+
+先看 [README](README.md) 启动游戏，用自由练习场和 `F1` 查看实际判定。产品边界见 [PRODUCT.md](PRODUCT.md)，实装角色见 [角色手册](docs/fighters.md)。本仓库用原生 TypeScript、DOM 和 Canvas 2D，不需要框架或第二套游戏循环。
+
+初次运行 `npm ci`，开发用 `npm run dev`。交付前运行 `npm test` 和 `npm run build`（包含严格类型检查）。菜单和出招表用中文，按键从当前布局生成。
+
+## 从哪里读
+
+| 要改什么 | 入口与约束 |
+|---|---|
+| 启动、选人、暂停、出招表 | `src/main.ts` → `src/ui/app.ts` 的 `FightGameApp`。`src/styles/main.css` 只负责页面层。 |
+| 操作和电脑 | `src/engine/input.ts` 维护两套布局、按下瞬间方向和输入缓冲。显示按键用 `controlKeys`。`ai.ts` 生成同一种 `InputSnapshot`，不能绕过出招判定。 |
+| 实际对战 | `src/engine/types.ts` 定义单位和数据。`combat.ts` 的 `stepMatch` 每秒 60 个逻辑帧，处理输入、状态、碰撞、援护、飞行物和胜负。不要在绘制里改对战状态。 |
+| 觉醒与气量 | `src/engine/forms.ts` 的 `fighterForm`、`nextMove` 决定接下来能用的招式，`requiredEnergy` 决定门槛。不要按方向键或 `ultimate` 一律要求三格。 |
+| 主战与援护 | `src/content/fighters/index.ts` 和 `src/content/assists/index.ts` 是两个名册。主战前两项决定默认 1P、2P。运行时状态属于 `FighterRuntime`，不能改共享配置。 |
+| 动作和画面 | `src/content/pixelPainter.ts` 绘制姿态，`equipment.ts` 绘制装备，`src/engine/spriteSheet.ts` 按需缓存，`renderer.ts` 组合画面。`src/engine/finishers.ts`、`src/content/finisherArt.ts` 共享终结技时序；特殊轨迹、F1 和碰撞必须使用同一套坐标。 |
+
+## 新增主战：以折锋为例
+
+1. 读 [zhefeng.ts](src/content/fighters/zhefeng.ts) 和 [kit.ts](src/content/fighters/kit.ts)。用 `fighter` 装配属性、三套配色、`form('normal', …)`、`form('awakened', …)` 与爆气说明。炎武、星铠保留手写的常态表，不必照抄。用唯一 `id` 注册到 [FIGHTER_ROSTER](src/content/fighters/index.ts)，不要用未知 ID 的回退结果判断是否注册成功。
+2. 每种形态都要有完整的 `FighterForm`。`form` 根据普攻参数、[links.ts](src/content/fighters/links.ts) 的连段分支和十项专属技生成招式及出招说明。`burst` 只在常态表中，是启动动作，不是觉醒后可以重复按的招式。
+3. 命中框的 `id` 在同一招内不能重复；`hit` 默认按起始帧命名。普通招式按首个命中框切动作帧。中立技能要有飞行物，排队的方向派生会等初始弹组全部发出。`sourceMove` 区分不同次出招，`null` 表示援护，别让旧弹命中替新招解锁连段。
+4. 有新轮廓时扩展 `FighterTheme`、装备和 `src/content/stages/martialArena.ts` 的舞台用色。新飞行物要有相应绘制。复杂必杀检查 `superFrame`、特写和实际命中帧。给有距离限制的必杀设置 `aiRange`。
+5. 在 [combat.test.ts](src/engine/__tests__/combat.test.ts) 用输入推进实际对局；名册驱动的测试自动覆盖新人。浏览器里检查双方换边、同角色异色、援护、暂停重选和出招表。同步手册与形态对照图。
+
+## 容易漏掉的边界
+
+- `burstFrames` 控制新输入；已经启动的招式看 `currentMove` 和 `moveAwakened`，发出去的弹体保留 `burstActive`。计时结束不能把正在打的招切成另一招。回合重置要清掉形态、弹体与临时状态。
+- 练习场自动回气会掩盖扣费错误。用本地双人验证：常态方向必杀 299 点不足、300 点可用；觉醒后 99 点不足、100 点可用、200 点可连放两次。击停和特写期间计时暂停，出招本身不改剩余时间。

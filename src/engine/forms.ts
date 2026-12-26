@@ -1,0 +1,26 @@
+import { MAX_ENERGY, type FighterConfig, type FighterForm, type FighterRuntime, type MoveDef, type MoveId } from './types';
+
+export function fighterForm(config: FighterConfig, awakened: boolean): FighterForm {
+  return awakened ? config.awakened : config;
+}
+
+export function nextMove(fighter: FighterRuntime, id: MoveId): MoveDef {
+  if (id === 'burst') return fighter.config.moves.burst;
+  return fighterForm(fighter.config, fighter.burstFrames > 0).moves[id];
+}
+
+// An attack committed on the last awakened frame keeps its animation and damage.
+export function awakenedPose(fighter: FighterRuntime): boolean {
+  return fighter.currentMove ? fighter.moveAwakened : fighter.burstFrames > 0;
+}
+
+export function requiredEnergy(move: MoveDef): number {
+  return move.requiresFullEnergy ? MAX_ENERGY : move.energyCost;
+}
+
+export function fighterPalette(config: FighterConfig, alternate: boolean, awakened: boolean) {
+  if (!awakened) return alternate ? config.paletteP2 : config.paletteP1;
+  if (!alternate) return config.burstPalette;
+  const { outfitPrimary, outfitShadow, accent } = config.paletteP2;
+  return { ...config.burstPalette, outfitPrimary, outfitShadow, accent };
+}

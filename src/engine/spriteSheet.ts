@@ -2,9 +2,9 @@ import {
   renderAssistFrameCanvas,
   renderFighterFrameCanvas,
   type AssistVisualStyle,
-  type FighterVisualStyle,
 } from '../content/pixelPainter';
-import type { AssistConfig, FighterAnimKey, FighterConfig, FighterPalette } from './types';
+import type { AssistConfig, FighterAnimKey, FighterConfig, MoveDef } from './types';
+import { fighterForm, fighterPalette } from './forms';
 import { BLINK_FRAME, CORE_RELEASE, GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from './finishers';
 
 export interface SpriteAnimation {
@@ -51,8 +51,13 @@ const ANIM_SPECS: Record<FighterAnimKey, { count: number; ticks: number; loop: b
   victory: { count: 3, ticks: 10, loop: true },
 };
 
-function superFrame(config: FighterConfig, anim: 'superUp' | 'superDown', frame: number): number {
-  switch (config.moves[anim].ultimate) {
+function superFrame(move: MoveDef, frame: number, count: number): number {
+  switch (move.ultimate) {
+    case 'technique': {
+      const release = Math.min(move.hitboxes[0]?.startFrame ?? move.totalFrames, move.projectiles?.[0]?.frame ?? move.totalFrames);
+      if (frame < release) return frame < release / 2 ? 0 : 1;
+      return Math.min(count - 1, 2 + Math.floor((frame - release) * (count - 2) / (move.totalFrames - release)));
+    }
     case 'blinkBlast':
       if (frame < BLINK_FRAME) return Math.floor(frame / 4);
       if (frame < 16) return 3;
@@ -70,7 +75,7 @@ function superFrame(config: FighterConfig, anim: 'superUp' | 'superDown', frame:
       if (frame < THROW_IMPACT) return frame < 23 ? 2 : 3;
       return Math.min(6, 4 + Math.floor((frame - THROW_IMPACT) / 6));
     default:
-      throw new Error(`Missing ultimate animation for ${config.id}:${anim}`);
+      throw new Error(`Missing ultimate animation for ${move.displayName}`);
   }
 }
 
@@ -83,10 +88,6 @@ export class SpriteBank {
   private fighterCache = new Map<string, FighterSpriteSet>();
   private assistCache = new Map<string, { idle: HTMLCanvasElement; action: HTMLCanvasElement }>();
   private externalImages = new Map<string, HTMLImageElement>();
-
-  private getStyleForFighter(config: FighterConfig): FighterVisualStyle {
-    return config.theme === 'flame' ? 'martial' : 'armor';
-  }
 
   private getStyleForAssist(config: AssistConfig): AssistVisualStyle {
     return config.theme === 'wind' ? 'ninja' : 'guardian';
@@ -107,11 +108,7 @@ export class SpriteBank {
     const existing = this.fighterCache.get(key);
     if (existing) return existing;
 
-    const base = useAltPalette ? config.paletteP2 : config.paletteP1;
-    const pal: FighterPalette = isBurst && useAltPalette
-      ? { ...config.burstPalette, outfitPrimary: base.outfitPrimary, outfitShadow: base.outfitShadow, accent: base.accent }
-      : isBurst ? config.burstPalette : base;
-    const style = this.getStyleForFighter(config);
+    const pal = fighterPalette(config, useAltPalette, isBurst);
     const set = {} as FighterSpriteSet;
 
     for (const animKey of Object.keys(ANIM_SPECS) as FighterAnimKey[]) {
@@ -121,7 +118,7 @@ export class SpriteBank {
         // Opening selection or triggering burst shouldn't rasterize every attack.
         get frames() {
           return frames ??= Array.from({ length: spec.count }, (_, i) =>
-            renderFighterFrameCanvas(style, pal, animKey, i, isBurst));
+            renderFighterFrameCanvas(config.theme, pal, animKey, i, isBurst));
         },
         frameTicks: spec.ticks,
         loop: spec.loop,
@@ -141,10 +138,11 @@ export class SpriteBank {
   ): HTMLCanvasElement {
     const set = this.getFighterSet(config, useAltPalette, isBurst);
     const clip = set[anim] ?? set.idle;
-    if (anim === 'superUp' || anim === 'superDown') return clip.frames[superFrame(config, anim, stateFrame)];
+    const moves = fighterForm(config, isBurst).moves;
+    if (anim === 'superUp' || anim === 'superDown') return clip.frames[superFrame(moves[anim], stateFrame, clip.frames.length)];
     if (anim === 'light1' || anim === 'light2' || anim === 'light3' || anim === 'light4' || anim === 'light5' ||
         anim === 'upAttack' || anim === 'downAttack' || anim === 'airAttack' || anim === 'airFollow' || anim === 'airSpike') {
-      const hit = config.moves[anim].hitboxes[0];
+      const hit = moves[anim].hitboxes[0];
       return clip.frames[stateFrame < hit.startFrame ? 0 : stateFrame <= hit.endFrame ? 1 : 2];
     }
     const rawIdx = Math.floor(stateFrame / clip.frameTicks);

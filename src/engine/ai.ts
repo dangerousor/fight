@@ -1,11 +1,12 @@
 import { assistCost } from './combat';
+import { fighterForm, requiredEnergy } from './forms';
 import { createEmptyInput } from './input';
 import {
-  ENERGY_PER_BAR,
   MAX_ENERGY,
   type AiDifficulty,
   type InputSnapshot,
   type MatchState,
+  type MoveDef,
   type PlayerSlot,
 } from './types';
 
@@ -80,13 +81,17 @@ export class AiController {
     const dirToOpp = dx >= 0 ? 1 : -1;
     const forward = dirToOpp > 0 ? 'right' : 'left';
     const back = dirToOpp > 0 ? 'left' : 'right';
+    const { super1, superUp, superDown } = fighterForm(me.config, me.burstFrames > 0).moves;
+    const canUse = (move: MoveDef) =>
+      me.energy >= requiredEnergy(move) && absDx <= (move.aiRange ?? 230) && (!move.groundOnly || me.grounded);
+    // Bank early meter for a transformation or a full super; spend freely in danger or when awakened.
+    const spendSingle = canUse(super1) &&
+      (me.burstFrames > 0 || me.hp <= me.config.maxHp / 2 || opp.hp <= opp.config.maxHp / 4);
     const useSuper = () => {
-      if (me.energy >= MAX_ENERGY) {
-        snap.up = me.config.theme === 'star'
-          ? absDx > 72 || !opp.grounded || this.rand() < 0.4
-          : !opp.grounded || absDx < 95 || this.rand() < 0.5;
-        snap.down = !snap.up;
-      }
+      const high = canUse(superUp);
+      const low = canUse(superDown);
+      snap.up = high && (!low || !opp.grounded || this.rand() < 0.5);
+      snap.down = low && !snap.up;
       snap.superBtn = snap.superPressed = true;
       return snap;
     };
@@ -151,7 +156,7 @@ export class AiController {
         }
       } else if (m.launcherCancelFrame && me.stateFrame >= m.launcherCancelFrame && this.rand() < prof.comboCancelChance) {
         snap.up = snap.attack = snap.attackPressed = true;
-      } else if (!m.nextComboMove && me.energy >= ENERGY_PER_BAR && this.rand() < prof.superChance) {
+      } else if (!m.nextComboMove && (spendSingle || canUse(superUp) || canUse(superDown)) && this.rand() < prof.superChance) {
         return useSuper();
       }
       return snap;
@@ -224,7 +229,8 @@ export class AiController {
     me.aiBrainCooldown = Math.max(2, Math.round(prof.decisionInterval * (0.7 + this.rand() * 0.6)));
 
     // 3) Burst liberation when full 300 energy and safe spacing
-    if (me.grounded && me.energy >= MAX_ENERGY && me.burstFrames <= 0 && absDx > 95 && this.rand() < 0.25) {
+    if (me.grounded && me.energy >= MAX_ENERGY && me.burstFrames <= 0 &&
+        (absDx > 95 || opp.state === 'knockdown') && this.rand() < 0.35) {
       snap.attack = true;
       snap.jump = true;
       snap.attackPressed = true;
@@ -240,11 +246,12 @@ export class AiController {
     }
 
     // 5) Super move when opponent is within effective range
-    if (me.grounded && me.energy >= MAX_ENERGY && (me.config.theme === 'flame' || absDx < 265) && this.rand() < prof.superChance * 0.45) {
+    if (me.grounded && (canUse(superUp) || canUse(superDown)) && this.rand() < prof.superChance * 0.45) {
       return useSuper();
     }
-    if (me.grounded && me.energy >= ENERGY_PER_BAR && absDx < 230 && this.rand() < prof.superChance * 0.35) {
-      return useSuper();
+    if (me.grounded && spendSingle && this.rand() < prof.superChance * 0.35) {
+      snap.superBtn = snap.superPressed = true;
+      return snap;
     }
 
     // 6) Close-range combat decisions

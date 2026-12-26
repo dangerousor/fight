@@ -1,5 +1,8 @@
 import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE, METEOR_FINISH, METEOR_START, THROW_IMPACT, skyCore, spiralPose } from '../engine/finishers';
-import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, type FighterRuntime, type SuperCutInState } from '../engine/types';
+import { getHitboxWorldRect } from '../engine/combat';
+import { fighterPalette } from '../engine/forms';
+import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, type FighterRuntime, type ProjectileEntity, type SuperCutInState } from '../engine/types';
+import { drawFighterSprite } from './pixelPainter';
 
 type Ink = CanvasRenderingContext2D;
 const TURN = 2 * Math.PI;
@@ -74,10 +77,10 @@ function drawEye(c: Ink, f: FighterRuntime): void {
   polygon(c, star ? p.accent : p.outfitPrimary, 0, 107, 89, 86, 152, 121, 55, 102);
 }
 
-export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntime, still: boolean): void {
+export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntime, still: boolean, portrait: HTMLCanvasElement): void {
   const t = still ? 0.5 : 1 - cut.framesLeft / cut.maxFrames;
-  const star = f.config.theme === 'star';
-  const trim = star ? '#82f3ff' : '#ffd679';
+  const p = fighterPalette(f.config, f.useAltPalette, f.moveAwakened);
+  const trim = p.auraSecondary;
   const mirrored = cut.slot === 1;
   const slide = 30 * (1 - Math.min(1, t * 4)) ** 3;
   c.save();
@@ -91,15 +94,23 @@ export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntim
   for (let i = 0; i < 28; i++) {
     const x = (i * 91 + t * 260) % 600;
     const y = (i * 47) % 120;
-    polygon(c, star ? '#133566' : '#58202a', x - 127, y + 13, x, y, x + 48, y + 1);
+    polygon(c, p.outfitShadow, x - 127, y + 13, x, y, x + 48, y + 1);
   }
   c.save();
   c.translate(-slide, 0);
   polygon(c, trim, 0, 0, 245, -8, 182, 126, 0, 126);
-  polygon(c, star ? '#2752a4' : '#d85122', 0, 0, 238, -8, 168, 126, 0, 126);
+  polygon(c, p.auraPrimary, 0, 0, 238, -8, 168, 126, 0, 126);
   c.clip();
-  drawEye(c, f);
-  glint(c, 156, 62, 4 + 9 * Math.sin(t * Math.PI), '#fff');
+  if (!f.moveAwakened && (f.config.theme === 'flame' || f.config.theme === 'star')) {
+    drawEye(c, f);
+    glint(c, 156, 62, 4 + 9 * Math.sin(t * Math.PI), '#fff');
+  } else {
+    ellipse(c, p.outfitShadow, 91, 70, 87, 87);
+    ellipse(c, trim, 91, 70, 79, 79, 0, 2);
+    c.translate(98, 189);
+    c.scale(3.8, 3.8);
+    drawFighterSprite(c, portrait);
+  }
   c.restore();
   polygon(c, trim, 216, 87, 457, 78, 421, 82, 214, 90);
   for (let i = 0; i < 3; i++) {
@@ -113,13 +124,13 @@ export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntim
   c.translate(mirrored ? 142 - slide : 338 + slide, 0);
   c.textAlign = 'center';
   c.font = '900 30px "PingFang SC", "Microsoft YaHei", sans-serif';
-  c.fillStyle = star ? '#086eb0' : '#d7491c';
+  c.fillStyle = p.outfitShadow;
   c.fillText(cut.moveName, 1, 69, 205);
   c.fillStyle = '#fffefa';
   c.fillText(cut.moveName, 0, 66, 205);
   c.fillStyle = trim;
   c.font = 'bold 9px "PingFang SC", sans-serif';
-  c.fillText(`${cut.fighterName}   /   超 必 杀`, 0, 98);
+  c.fillText(`${cut.fighterName}   /   ${f.moveAwakened ? '觉 醒 必 杀' : '超 必 杀'}`, 0, 98);
   c.restore();
 }
 
@@ -241,9 +252,92 @@ function drawMeteors(c: Ink, f: FighterRuntime, opponent: FighterRuntime): void 
   }
 }
 
+export function drawWeaponShot(c: Ink, p: ProjectileEntity, frame: number): void {
+  c.translate(p.x, p.y);
+  c.scale(p.facing * p.width / 20, p.height / 16);
+  const color = p.colorPrimary;
+  const light = p.colorSecondary;
+  if (p.kind === 'ring') {
+    c.rotate(frame * 0.15);
+    ellipse(c, color, 0, 0, 9, 7, 0, 2.5);
+    ellipse(c, light, 0, 0, 8, 6, 0, 1);
+    glint(c, 8, 0, 4);
+    glint(c, -8, 0, 3);
+  } else if (p.kind === 'bird') {
+    const wing = 5 + 3 * Math.sin(frame * 0.48);
+    polygon(c, color, -10, 4, -3, -2, 5, 0, 10, -3, 7, 4, 0, 3);
+    polygon(c, light, -10, -wing, 5, 1, 0, 3);
+    polygon(c, color, -7, 8, 0, 1, 6, 2);
+    polygon(c, light, 4, 0, 11, -3, 6, 2);
+  } else if (p.kind === 'shard') {
+    polygon(c, color, -12, 0, 2, -7, 11, 0, 2, 7);
+    polygon(c, light, -9, 0, 2, -5, 9, 0, 2, 2);
+    glint(c, 4, -3, 3);
+  } else if (p.kind === 'pole') {
+    c.rotate(frame * 0.08);
+    ellipse(c, color, 0, 0, 8, 7, 0, 1);
+    polygon(c, color, -10, -5, 0, -1, -10, 5);
+    polygon(c, light, 10, -5, 0, 1, 10, 5);
+    glint(c, 0, 0, 4);
+  } else {
+    const pulse = p.kind === 'pulse';
+    for (let i = 0; i < (pulse ? 3 : 1); i++) {
+      const x = 3 - i * 6;
+      c.beginPath();
+      c.moveTo(x - 6, -8);
+      c.quadraticCurveTo(x + 16, 0, x - 6, 8);
+      c.quadraticCurveTo(x + (pulse ? 9 : 0), 0, x - 6, -8);
+      c.fillStyle = i === 1 ? light : color;
+      c.fill();
+    }
+  }
+}
+
+function drawStrike(c: Ink, f: FighterRuntime): void {
+  const move = f.currentMove;
+  if (!move || move.id === 'burst') return;
+  const theme = f.config.theme;
+  const p = fighterPalette(f.config, f.useAltPalette, f.moveAwakened);
+  for (const hit of move.hitboxes) {
+    const ahead = hit.startFrame - f.stateFrame;
+    if (ahead > (move.ultimate ? 5 : 0) || f.stateFrame > hit.endFrame) continue;
+    const { x, y, w, h } = getHitboxWorldRect(f, hit);
+    c.save();
+    c.translate(x + w / 2, y + h / 2);
+    c.scale(f.facing, 1);
+    const r = w / 2;
+    const v = h / 2;
+    const color = p.auraPrimary;
+    c.globalAlpha = ahead > 0 ? 0.34 : move.ultimate ? 0.95 : 0.72;
+    if (theme === 'magnet' || theme === 'star') {
+      ellipse(c, color, 0, 0, r, v, 0, 2);
+      ellipse(c, p.auraSecondary, 0, 0, r * 0.8, v * 0.72, 0, 1);
+      glint(c, hit.knockbackX < 0 ? -r : r, 0, 6);
+    } else if (theme === 'kite' || theme === 'prism') {
+      polygon(c, color, -r, 0, r / 2, -v, r, 0, r / 2, v);
+      polygon(c, p.auraSecondary, -r, 0, r / 3, -v / 2, r, 0, r / 3, 1);
+    } else {
+      c.beginPath();
+      c.moveTo(-r, v * 0.7);
+      c.quadraticCurveTo(r * 0.9, v * 1.3, r, -v);
+      c.quadraticCurveTo(r * 0.33, v * 0.47, -r, v * 0.7);
+      c.fillStyle = color;
+      c.fill();
+      c.strokeStyle = p.auraSecondary;
+      c.lineWidth = 1;
+      c.stroke();
+      if (theme === 'chime') ellipse(c, p.accent, r * 0.6, 0, r / 3, v, -0.3, 1.5);
+    }
+    c.restore();
+  }
+}
+
 export function drawFinisher(c: Ink, f: FighterRuntime, opponent: FighterRuntime, still: boolean): void {
   const kind = f.currentMove?.ultimate;
-  if (!kind) return;
+  if (!kind || kind === 'technique') {
+    if (f.moveAwakened || (f.config.theme !== 'flame' && f.config.theme !== 'star')) drawStrike(c, f);
+    return;
+  }
   const clock = still ? 0 : f.stateFrame;
   c.save();
   if (kind === 'skyCore') {
@@ -267,7 +361,7 @@ export function drawFinisher(c: Ink, f: FighterRuntime, opponent: FighterRuntime
     c.translate(f.x, f.y);
     c.scale(f.facing, 1);
     if (kind === 'blinkBlast') drawFlash(c, f.stateFrame, clock);
-    else drawMeteors(c, f, opponent);
+    else if (kind === 'meteorRush') drawMeteors(c, f, opponent);
   }
   c.restore();
 }

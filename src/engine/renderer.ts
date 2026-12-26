@@ -1,12 +1,14 @@
-import { drawFinisher, drawUltimateIntro } from '../content/finisherArt';
+import { drawFinisher, drawUltimateIntro, drawWeaponShot } from '../content/finisherArt';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
 import { assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
 import { CORE_IMPACT, spiralPose } from './finishers';
+import { awakenedPose, fighterPalette } from './forms';
 import { controlKeys } from './input';
 import type { SpriteBank } from './spriteSheet';
 import {
   ASSIST_PER_BAR,
+  BURST_FRAMES,
   ENERGY_PER_BAR,
   GROUND_Y,
   LOGIC_HEIGHT,
@@ -44,8 +46,9 @@ function overlayRow(state: MatchState, cam: StageCamera, left: number, width: nu
 export function frameFighters(fighters: MatchState['fighters'], previous?: StageCamera): StageCamera {
   const [a, b] = fighters;
   // Enclose hair, extended limbs and feet, not just the two collision boxes.
-  const left = Math.min(a.x, b.x) - 36;
-  const right = Math.max(a.x, b.x) + 36;
+  const margin = (f: FighterRuntime) => f.config.theme === 'blade' || f.config.theme === 'chime' ? 53 : 36;
+  const left = Math.min(a.x - margin(a), b.x - margin(b));
+  const right = Math.max(a.x + margin(a), b.x + margin(b));
   const headroom = (f: FighterRuntime) =>
     f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT ? 121 : 62;
   const top = Math.min(a.y - headroom(a), b.y - headroom(b));
@@ -203,7 +206,7 @@ export class PixelRenderer {
 
     // Burst mode glowing aura behind fighter!
     if (f.burstFrames > 0) {
-      this.drawBurstAura(ctx, f, frameCount);
+      this.drawBurstAura(ctx, f, this.reducedMotion ? 0 : frameCount);
     }
 
     const sprite = this.sprites.getFighterFrame(
@@ -211,7 +214,7 @@ export class PixelRenderer {
       f.anim,
       f.stateFrame,
       f.useAltPalette,
-      f.burstFrames > 0
+      awakenedPose(f)
     );
 
     ctx.save();
@@ -289,7 +292,7 @@ export class PixelRenderer {
         ctx.lineTo(cx + side * 19, cy + 16);
         ctx.stroke();
       }
-    } else {
+    } else if (f.config.theme === 'star') {
       // Rotating starlight constellation ring + shimmering star motes
       ctx.globalAlpha = 0.35;
       ctx.fillStyle = pal.auraPrimary;
@@ -305,6 +308,22 @@ export class PixelRenderer {
         ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#7dd3fc';
         ctx.fillRect(sx - 2, sy, 5, 1);
         ctx.fillRect(sx, sy - 2, 1, 5);
+      }
+    } else {
+      ctx.translate(cx, cy);
+      ctx.fillStyle = pal.auraPrimary;
+      ctx.globalAlpha = 0.16;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 23, 30, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.8;
+      for (let i = 0; i < 8; i++) {
+        const t = ((frameCount + 7 * i) % 50) / 50;
+        const x = (i % 2 ? 1 : -1) * Math.round(14 + Math.sin(i + t * 4) * 8);
+        const y = Math.round(24 - t * 56);
+        ctx.fillStyle = i % 3 ? pal.auraPrimary : pal.auraSecondary;
+        ctx.fillRect(x, y, 2, 3);
+        ctx.fillRect(x - 1, y + 1, 4, 1);
       }
     }
     ctx.restore();
@@ -419,7 +438,7 @@ export class PixelRenderer {
       ctx.fillRect(Math.round(cx - p.width * 0.5), GROUND_Y - Math.round(p.height * (1 - progress * 0.3)), p.width, Math.round(p.height * (1 - progress * 0.3)));
       ctx.fillStyle = p.colorSecondary;
       ctx.fillRect(Math.round(cx - p.width * 0.35), GROUND_Y - Math.round(p.height * 0.6), Math.round(p.width * 0.7), Math.round(p.height * 0.5));
-    } else {
+    } else if (p.kind === 'orb') {
       // Standard Ki blast orb with flaming tail
       const cx = Math.round(p.x);
       const cy = Math.round(p.y);
@@ -434,6 +453,8 @@ export class PixelRenderer {
       ctx.beginPath();
       ctx.arc(cx, cy, 5, 0, Math.PI * 2);
       ctx.fill();
+    } else {
+      drawWeaponShot(ctx, p, this.reducedMotion ? 0 : frameCount);
     }
     ctx.restore();
   }
@@ -633,17 +654,19 @@ export class PixelRenderer {
     const cut = state.superCutIn;
     const progress = 1 - cut.framesLeft / Math.max(1, cut.maxFrames);
     const fighter = state.fighters[cut.slot];
-    if (fighter.currentMove?.ultimate) {
-      drawUltimateIntro(ctx, cut, fighter, this.reducedMotion);
-      return;
-    }
+    const awakened = awakenedPose(fighter);
+    const palette = fighterPalette(fighter.config, fighter.useAltPalette, awakened);
     const sprite = this.sprites.getFighterFrame(
       fighter.config,
-      fighter.anim,
+      fighter.currentMove?.ultimate ? 'idle' : fighter.anim,
       4,
       fighter.useAltPalette,
-      fighter.burstFrames > 0 || fighter.currentMove?.id === 'burst'
+      awakened
     );
+    if (fighter.currentMove?.ultimate) {
+      drawUltimateIntro(ctx, cut, fighter, this.reducedMotion, sprite);
+      return;
+    }
 
     ctx.save();
     // Dim arena dramatically
@@ -653,17 +676,17 @@ export class PixelRenderer {
     // High-energy anime speedline banner across middle of screen
     const bandY = 84;
     const bandH = 84;
-    ctx.fillStyle = cut.theme === 'flame' ? '#7c1d0c' : '#0c2754';
+    ctx.fillStyle = '#12152e';
     ctx.fillRect(0, bandY, LOGIC_WIDTH, bandH);
-    ctx.fillStyle = cut.theme === 'flame' ? '#f97316' : '#38bdf8';
+    ctx.fillStyle = palette.auraPrimary;
     ctx.fillRect(0, bandY, LOGIC_WIDTH, 3);
     ctx.fillRect(0, bandY + bandH - 3, LOGIC_WIDTH, 3);
 
     // Racing pixel speedlines
     for (let i = 0; i < 16; i++) {
       const sy = bandY + 6 + ((i * 19) % (bandH - 12));
-      const sx = ((state.frameCount * 24 + i * 73) % (LOGIC_WIDTH + 120)) - 120;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.45)' : cut.theme === 'flame' ? '#fde047' : '#bae6fd';
+      const sx = (((this.reducedMotion ? 0 : state.frameCount * 24) + i * 73) % (LOGIC_WIDTH + 120)) - 120;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.45)' : palette.auraSecondary;
       ctx.fillRect(sx, sy, 68 + (i % 4) * 18, i % 3 === 0 ? 2 : 1);
     }
 
@@ -681,7 +704,7 @@ export class PixelRenderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#090b12';
     ctx.fillText(cut.moveName, LOGIC_WIDTH * 0.5 + 2, bandY + 46 + 2);
-    ctx.fillStyle = cut.theme === 'flame' ? '#fef08a' : '#e0f2fe';
+    ctx.fillStyle = palette.auraSecondary;
     ctx.fillText(cut.moveName, LOGIC_WIDTH * 0.5, bandY + 46);
 
     ctx.font = 'bold 11px "PingFang SC", sans-serif';
@@ -834,10 +857,10 @@ export class PixelRenderer {
 
     // Burst timer bar above energy bar when transformed
     if (f.burstFrames > 0) {
-      const ratio = f.burstFrames / 600;
+      const ratio = f.burstFrames / BURST_FRAMES;
       ctx.fillStyle = '#090b12';
       ctx.fillRect(x, y - 9, totalW, 5);
-      ctx.fillStyle = f.config.theme === 'flame' ? '#facc15' : '#7dd3fc';
+      ctx.fillStyle = f.config.burstPalette.auraPrimary;
       ctx.fillRect(x, y - 9, Math.round(totalW * ratio), 5);
     }
 
@@ -852,17 +875,10 @@ export class PixelRenderer {
 
       if (fill > 0) {
         const isMax = f.energy >= MAX_ENERGY;
-        ctx.fillStyle = isMax
-          ? frameCount % 12 < 6
-            ? '#fef08a'
-            : f.config.theme === 'flame'
-              ? '#ff6a2b'
-              : '#38bdf8'
-          : fill >= 1
-            ? f.config.theme === 'flame'
-              ? '#f97316'
-              : '#38bdf8'
-            : '#60a5fa';
+        const palette = f.burstFrames ? f.config.burstPalette : f.config.paletteP1;
+        ctx.fillStyle = isMax && !this.reducedMotion && frameCount % 12 < 6
+          ? '#fef08a'
+          : fill >= 1 ? palette.auraPrimary : '#60a5fa';
         ctx.fillRect(sx, y, Math.round(segW * fill), 9);
       }
 
@@ -876,7 +892,7 @@ export class PixelRenderer {
     ctx.fillStyle = barsFull >= 3 ? '#fef08a' : barsFull >= 1 ? '#e2e8f0' : '#94a3b8';
     let label = `气 ${barsFull}/3`;
     if (f.burstFrames > 0) {
-      label = '爆气中';
+      label = `觉醒 · 气 ${barsFull}/3 · 必杀 1 格`;
     } else if (f.energy >= MAX_ENERGY) {
       const k = controlKeys(layout, f.slot);
       label = `${k.up}/${k.down}+${k.superBtn} 超必杀 · ${k.attack}+${k.jump} 爆气`;

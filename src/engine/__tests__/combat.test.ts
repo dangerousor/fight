@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
+import { FIGHTER_ROSTER } from '../../content/fighters';
 import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
 import { XINGKAI_CONFIG } from '../../content/fighters/xingkai';
 import { YANWU_CONFIG } from '../../content/fighters/yanwu';
 import { createMatchState, stepMatch } from '../combat';
+import { GRAB_END, THROW_IMPACT } from '../finishers';
 import { CONTROL_LAYOUTS, createEmptyInput, InputManager } from '../input';
 import { frameFighters } from '../renderer';
 import {
-  ASSIST_PER_BAR, GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, MAX_ASSIST_GAUGE, MAX_ENERGY, STAGE_LEFT, STAGE_RIGHT,
+  ASSIST_PER_BAR, BURST_FRAMES, ENERGY_PER_BAR, GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, MAX_ASSIST_GAUGE, MAX_ENERGY, STAGE_LEFT, STAGE_RIGHT,
   type InputSnapshot, type MatchState,
 } from '../types';
+
+const forms = FIGHTER_ROSTER.flatMap((config) => [
+  { name: config.name, config, burstFrames: 0 },
+  { name: `${config.name} (awakened)`, config, burstFrames: BURST_FRAMES },
+]);
 
 function makeFightingState(p1Cfg = YANWU_CONFIG, p2Cfg = XINGKAI_CONFIG): MatchState {
   const state = createMatchState({
@@ -186,9 +193,10 @@ describe('BVN 6-button fighting engine', () => {
     expect(p2.state).toBe('knockdown');
   });
 
-  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name inserts a two-hit drive and side switch before an air combo', (config) => {
+  it.each(forms)('$name inserts a two-hit drive and side switch before an air combo', ({ config, burstFrames }) => {
     const state = makeFightingState(config);
     const [p1, p2] = state.fighters;
+    p1.burstFrames = burstFrames;
     p2.x = p1.x + 34;
     const strike = (input: Partial<InputSnapshot> = {}) => {
       advance(state, 1, { attackPressed: true, ...input });
@@ -225,7 +233,7 @@ describe('BVN 6-button fighting engine', () => {
     expect(p1.comboCount).toBe(6);
   });
 
-  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name queues a directional wave without swallowing the opening shot', (config) => {
+  it.each(forms)('$name queues a directional wave without swallowing the opening shot', ({ config, burstFrames }) => {
     for (const swapped of [true, false]) {
       for (const [route, direction] of [
         ['waveRise', { up: true }], ['waveSkim', { down: true }],
@@ -233,10 +241,11 @@ describe('BVN 6-button fighting engine', () => {
       ] as const) {
         const state = makeFightingState(config);
         const [p1, p2] = state.fighters;
+        p1.burstFrames = burstFrames;
         if (swapped) [p1.x, p2.x] = [p2.x, p1.x];
         const start = p1.x;
         advance(state, 3, { specialPressed: true });
-        advance(state, 18, { ...direction, specialPressed: true });
+        advance(state, 21, { ...direction, specialPressed: true });
         expect(p1.currentMove?.id).toBe(route);
         expect(state.projectiles.some((p) => p.sourceMove === 1)).toBe(true);
         const second = state.projectiles.filter((p) => p.sourceMove === 2);
@@ -557,22 +566,26 @@ describe('BVN 6-button fighting engine', () => {
     expect(p2.state).toBe('knockdown');
   });
 
-  it('only carries the opponent on a confirmed grab and releases them on substitution', () => {
+  it.each([false, true])('only carries a confirmed grab and releases on substitution (awakened=%s)', (awakened) => {
     for (const route of ['miss', 'escape', 'slam']) {
       const state = makeFightingState(XINGKAI_CONFIG);
       const [p1, p2] = state.fighters;
       if (route !== 'miss') p2.x = p1.x + 42;
-      p1.energy = MAX_ENERGY;
-      advance(state, 45, { down: true, superPressed: true });
+      p1.burstFrames = awakened ? BURST_FRAMES : 0;
+      p1.energy = awakened ? ENERGY_PER_BAR : MAX_ENERGY;
+      advance(state, 1, { down: true, superPressed: true });
+      const apex = (GRAB_END + THROW_IMPACT) / 2;
+      for (let i = 0; i < 70 && p1.currentMove && p1.stateFrame < apex; i++) advance(state, 1);
       expect(p1.energy).toBe(0);
       if (route !== 'miss') {
         expect(p1.y).toBeLessThan(GROUND_Y - 60);
         expect(p2.y).toBeLessThan(GROUND_Y - 60);
       }
+      const hpOnGrab = p2.hp;
       advance(state, 70, {}, { dashPressed: route === 'escape' });
       if (route === 'miss') expect(p2.hp).toBe(p2.config.maxHp);
-      if (route === 'escape') expect(p2.hp).toBe(p2.config.maxHp - 38);
-      if (route === 'slam') expect(p2.hp).toBeLessThan(p2.config.maxHp - 225);
+      if (route === 'escape') expect(p2.hp).toBe(awakened ? hpOnGrab : p2.config.maxHp - 38);
+      if (route === 'slam') expect(p2.hp).toBeLessThan(awakened ? hpOnGrab - 100 : p2.config.maxHp - 225);
       expect(p1.grounded && p2.grounded).toBe(true);
     }
   });
@@ -600,12 +613,99 @@ describe('BVN 6-button fighting engine', () => {
     expect(x1.energy).toBe(0);
   });
 
+  it.each(FIGHTER_ROSTER)('$name spends one bar per awakened super without ending or extending the form', (config) => {
+    const state = makeFightingState(config);
+    const [p1, p2] = state.fighters;
+    p2.invulnFrames = 1000;
+    p1.energy = MAX_ENERGY;
+    advance(state, 65, { attack: true, jump: true, jumpPressed: true });
+    expect(p1.energy).toBe(0);
+    expect(p1.burstFrames).toBeGreaterThan(0);
+    p1.energy = 99;
+    for (const direction of ['up', 'down'] as const) {
+      advance(state, 1, { [direction]: true, superPressed: true });
+      expect(p1.currentMove).toBeNull();
+      expect(p1.energy).toBe(99);
+      expect(state.banners[0].text).toContain('1 格');
+    }
+    p1.energy = 200;
+    for (const direction of ['up', 'down'] as const) {
+      const before = p1.burstFrames;
+      advance(state, 1, { [direction]: true, superPressed: true });
+      expect(p1.currentMove).toBe(config.awakened.moves[direction === 'up' ? 'superUp' : 'superDown']);
+      expect(p1.energy).toBe(direction === 'up' ? 100 : 0);
+      expect(p1.burstFrames).toBe(before - 1);
+      advance(state, state.superCutIn.framesLeft);
+      expect(p1.burstFrames).toBe(before - 1);
+      advance(state, 90);
+      expect(p1.burstFrames).toBe(before - 91);
+    }
+    advance(state, p1.burstFrames);
+    p1.energy = 299;
+    advance(state, 1, { up: true, superPressed: true });
+    expect(p1.currentMove).toBeNull();
+    expect(p1.energy).toBe(299);
+    expect(state.banners[0].text).toContain('3 格');
+    p1.energy = MAX_ENERGY;
+    advance(state, 1, { up: true, superPressed: true });
+    expect(p1.currentMove).toBe(config.moves.superUp);
+    expect(p1.energy).toBe(0);
+  });
+
+  it.each(FIGHTER_ROSTER)('$name uses the active kit on confirms, independently in a mirror match', (config) => {
+    const state = makeFightingState(config, config);
+    const [p1, p2] = state.fighters;
+    p2.x = p1.x + 34;
+    p1.burstFrames = 80;
+    advance(state, 11, { attackPressed: true });
+    expect(p1.currentMove).toBe(config.awakened.moves.light1);
+    expect(p1.moveConnected).toBe(true);
+    p1.energy = 100;
+    advance(state, 1, { down: true, superPressed: true });
+    expect(p1.currentMove).toBe(config.awakened.moves.superDown);
+    expect(p1.energy).toBe(0);
+    expect(p2.burstFrames).toBe(0);
+    expect(p2.useAltPalette).toBe(true);
+  });
+
+  it('lets an awakened salvo finish across expiry, then uses the normal follow-up', () => {
+    const state = makeFightingState();
+    const [p1] = state.fighters;
+    p1.burstFrames = 2;
+    advance(state, 1, { specialPressed: true });
+    advance(state, 10, { specialPressed: true, right: true });
+    expect(p1.burstFrames).toBe(0);
+    expect(p1.currentMove).toBe(YANWU_CONFIG.awakened.moves.specialNeutral);
+    expect(state.projectiles.map((p) => p.burstActive)).toEqual([true, true]);
+    advance(state, 1);
+    expect(p1.currentMove).toBe(YANWU_CONFIG.moves.waveRush);
+    expect(p1.moveAwakened).toBe(false);
+  });
+
+  it('hits on both legs of an awakened ring without confirming a later strike', () => {
+    const state = makeFightingState(XINGKAI_CONFIG);
+    const [p1, p2] = state.fighters;
+    p2.x = p1.x + 64;
+    p1.burstFrames = 100;
+    advance(state, 33, { specialPressed: true });
+    expect(p1.comboCount).toBe(1);
+    expect(state.projectiles[0].vx).toBeLessThan(0);
+    const hp = p2.hp;
+    advance(state, 1, { attackPressed: true });
+    for (let i = 0; i < 6 && state.projectiles.length; i++) advance(state, 1);
+    expect(p2.hp).toBeLessThan(hp);
+    expect(p1.currentMove?.id).toBe('light1');
+    expect(p1.moveConnected).toBe(false);
+    expect(state.projectiles).toHaveLength(0);
+  });
+
   it('completes best-of-3 match properly after two round KOs', () => {
     const state = makeFightingState();
     const [p1, p2] = state.fighters;
     p1.x = 400;
     p2.x = 432;
     p2.hp = 20;
+    p1.burstFrames = BURST_FRAMES;
 
     // KO Round 1
     advance(state, 15, { attack: true, attackPressed: true });
@@ -616,6 +716,7 @@ describe('BVN 6-button fighting engine', () => {
     advance(state, 300);
     expect(state.roundNumber).toBe(2);
     expect(state.phase).toBe('fighting');
+    expect(state.fighters[0].burstFrames).toBe(0);
 
     // KO Round 2 -> Match Over!
     state.fighters[0].x = 400;

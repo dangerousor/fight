@@ -10,6 +10,7 @@ export const FIXED_DT = 1 / 60;
 
 export const MAX_ENERGY = 300;
 export const ENERGY_PER_BAR = 100;
+export const BURST_FRAMES = 600;
 export const MAX_STAMINA = 100;
 export const ASSIST_PER_BAR = 100;
 export const MAX_ASSIST_GAUGE = 3 * ASSIST_PER_BAR;
@@ -101,6 +102,7 @@ export type MoveId =
 
 export type WaveFollow = 'waveRise' | 'waveSkim' | 'waveRush' | 'waveRetreat';
 export type GuideMoveId = Exclude<MoveId, 'light2' | 'light3' | 'light4' | 'light5'>;
+export type FighterTheme = 'flame' | 'star' | 'prism' | 'blade' | 'kite' | 'chime' | 'magnet';
 
 export type SfxId =
   | 'swingLight'
@@ -176,7 +178,8 @@ export interface HitboxSpec {
   sparkColor?: string;
 }
 
-export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'windBlade' | 'shockwave' | 'groundWave';
+export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'windBlade' | 'shockwave' | 'groundWave'
+  | 'ring' | 'shard' | 'crescent' | 'bird' | 'pulse' | 'pole';
 
 export interface ProjectileSpawnSpec {
   frame: number;
@@ -204,6 +207,7 @@ export interface ProjectileSpawnSpec {
   guardBreak?: boolean;
   piercing?: boolean;
   anchoredToOwner?: boolean;
+  returnFrame?: number;
   sfx?: SfxId;
 }
 
@@ -248,9 +252,10 @@ export interface MoveDef {
   groundOnly?: boolean;
   energyCost: number;
   requiresFullEnergy?: boolean;
-  ultimate?: 'blinkBlast' | 'skyCore' | 'meteorRush' | 'spiralThrow';
+  ultimate?: 'blinkBlast' | 'skyCore' | 'meteorRush' | 'spiralThrow' | 'technique';
+  aiRange?: number;
   superFreezeFrames?: number;
-  superTheme?: 'flame' | 'star';
+  superTheme?: FighterTheme;
   superBannerText?: string;
   showSkillBanner?: boolean;
   invulnStart?: number;
@@ -260,6 +265,7 @@ export interface MoveDef {
   cancelEnd?: number;
   nextComboMove?: MoveId;
   launcherCancelFrame?: number;
+  crossOnHitFrame?: number;
   velocityEvents?: VelocityEvent[];
   hitboxes: HitboxSpec[];
   projectiles?: ProjectileSpawnSpec[];
@@ -284,13 +290,18 @@ export interface FighterPalette {
   auraSecondary: string;
 }
 
-export interface FighterConfig {
+export interface FighterForm {
+  moves: Record<Exclude<MoveId, 'burst'>, MoveDef>;
+  moveListSummary: Record<Exclude<GuideMoveId, 'burst'>, string>;
+}
+
+export interface FighterConfig extends FighterForm {
   id: string;
   name: string;
   title: string;
   archetype: string;
   description: string;
-  theme: 'flame' | 'star';
+  theme: FighterTheme;
   maxHp: number;
   walkSpeed: number;
   jumpVelocity: number;
@@ -304,6 +315,7 @@ export interface FighterConfig {
   burstPalette: FighterPalette;
   moves: Record<MoveId, MoveDef>;
   moveListSummary: Record<GuideMoveId, string>;
+  awakened: FighterForm;
   externalSpriteUrl?: string;
 }
 
@@ -345,6 +357,7 @@ export interface FighterRuntime {
   stateFrame: number;
   anim: FighterAnimKey;
   currentMove: MoveDef | null;
+  moveAwakened: boolean;
   target?: { x: number; y: number };
   comboResume?: MoveId;
   waveFollow?: WaveFollow;
@@ -369,6 +382,8 @@ export interface ProjectileEntity {
   ownerSlot: PlayerSlot;
   /** Owner's attack serial, or null for an independent assist. */
   sourceMove: number | null;
+  burstActive: boolean;
+  returnFrame?: number;
   kind: ProjectileKind;
   x: number;
   y: number;
@@ -444,7 +459,7 @@ export interface SuperCutInState {
   fighterId: string;
   fighterName: string;
   moveName: string;
-  theme: 'flame' | 'star';
+  theme: FighterTheme;
   framesLeft: number;
   maxFrames: number;
 }

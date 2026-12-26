@@ -1,14 +1,72 @@
 import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE } from '../../engine/finishers';
-import type { FighterConfig } from '../../engine/types';
+import { BURST_FRAMES, WORLD_WIDTH, type FighterConfig } from '../../engine/types';
+import { form, hit, shot, skill, step } from './kit';
 import { comboLinks } from './links';
+
+const gold = '#ffca38';
+const goldenFlame = form('awakened', {
+  name: '焰甲', tip: '爆步连打，以燃掌震飞', reach: 46, stride: 1.1, startup: 3, power: 32,
+  lights: ['烁金拳', '燃膝', '炸裂掌', '烬肘', '熔金开山'], projectile: 'orb', color: gold, speed: 9.2,
+}, {
+  specialNeutral: skill('双焰逐日', '快慢双焰相继追击', 25, {
+    projectiles: [shot('orb', gold, 5, 6, 26), shot('orb', '#ff8038', 11, 9.5, 30, { offsetY: -20 })],
+  }),
+  specialForward: skill('爆步震掌', '贴身后再震一次，可接挑空', 26, {
+    velocityEvents: [step(1, 12), step(5, 4)], launcherCancelFrame: 10, cancelEnd: 19,
+    hitboxes: [hit(4, 45, 24), hit(10, 58, 37, { knockbackX: 2.2 })],
+    vfxEvents: [{ frame: 10, kind: 'explosion', offsetX: 32, offsetY: -26, color: gold, duration: 12 }],
+  }),
+  specialBack: skill('离火印', '后撤，留下短暂的火印', 28, {
+    velocityEvents: [step(2, -9)], projectiles: [shot('orb', gold, 2, 0, 49, { lifeFrames: 36, launches: true })],
+  }),
+  specialUp: skill('冲炉', '踏火上冲，第二拳挑高', 29, {
+    velocityEvents: [step(3, 3.6, -6)], hitboxes: [
+      hit(4, 44, 25, { launches: true, knockbackY: -6 }), hit(10, 49, 39, { height: 46, knockbackY: -7 }),
+    ],
+  }),
+  specialDown: skill('镇炉足', '震地破防，打空收招慢', 32, {
+    hitboxes: [hit(11, 61, 61, { guardBreak: true, knockdown: true, offsetY: -12 })],
+    vfxEvents: [{ frame: 11, kind: 'groundCrack', offsetX: 29, offsetY: 0, color: gold, duration: 17 }],
+  }),
+  specialMotion: skill('开炉三叩', '两拳吸近，第三拳推出', 33, {
+    animation: 'barrage', velocityEvents: [step(3, 5)],
+    hitboxes: [hit(6, 50, 18, { knockbackX: -1 }), hit(10, 52, 19, { knockbackX: -1 }), hit(17, 55, 43, { knockbackX: 8 })],
+  }),
+  airSpecial: skill('火雨坠', '斜下双弹，借力后跳', 22, {
+    velocityEvents: [step(3, -2, -2)], projectiles: [
+      shot('orb', gold, 4, 7, 28, { vy: 3.5 }), shot('orb', gold, 8, 5, 28, { vy: 5 }),
+    ],
+  }),
+  super1: skill('穿炉连炮', '平射三道重焰', 38, {
+    projectiles: [6, 12, 18].map((f) => shot('orb', gold, f, 10, 38, { width: 28, height: 25 })),
+  }),
+  superUp: skill('焰阶冲霄', '踏着三段火柱升空', 37, {
+    aiRange: 82, velocityEvents: [step(3, 5, -6), step(13, 2, -4)],
+    hitboxes: [5, 10, 15].map((f, i) => hit(f, 61, i === 2 ? 55 : 32, {
+      height: 54, offsetY: -23, knockbackX: i === 2 ? 7 : 3, knockbackY: i === 2 ? -9 : -5,
+      launches: true, knockdown: i === 2, sparkColor: gold,
+    })),
+    vfxEvents: [5, 10, 15].map((frame) => ({ frame, kind: 'flamePillar', offsetX: 28, offsetY: -20, color: gold, duration: 14 })),
+  }),
+  superDown: skill('地脉三燃', '三处爆点依次向前，可跳离', 44, {
+    aiRange: 170, groundOnly: true,
+    hitboxes: [28, 78, 128].map((x, i) => hit(8 + i * 7, 60, 50, {
+      offsetX: x, width: 54, height: 54, knockbackX: 7, knockbackY: i === 2 ? -6 : -2, knockdown: i === 2,
+    })),
+    vfxEvents: [28, 78, 128].map((x, i) => ({
+      frame: 8 + i * 7, kind: 'flamePillar', offsetX: x, offsetY: -20, color: gold, duration: 15, scale: 1.5,
+    })),
+  }),
+});
 
 export const YANWU_CONFIG: FighterConfig = {
   id: 'yanwu',
   name: '炎武',
   title: '烈焰武道家',
   archetype: '爆发气功 · 刚猛连段',
-  description: '气弹开路，闪身到近处双掌爆发，或高举双手聚气，投下灼热的光核。',
+  description: '用气弹开路，闪身贴近轰击。凝出焰甲后可连发双焰，爆步追打。',
   theme: 'flame',
+  awakened: goldenFlame,
   maxHp: 1000,
   walkSpeed: 3.15,
   jumpVelocity: -10.8,
@@ -85,7 +143,7 @@ export const YANWU_CONFIG: FighterConfig = {
     super1: '蓄力后发射贯穿光束',
     superUp: '腰间蓄气，闪到对手身后贴身轰击',
     superDown: '举起光核砸向原位，可移出爆心',
-    burst: '强化移动、瞬步与伤害',
+    burst: '焰甲展开，双焰与爆步连打',
   },
   moves: {
     ...comboLinks('flame'),
@@ -565,6 +623,7 @@ export const YANWU_CONFIG: FighterConfig = {
     superUp: {
       id: 'superUp',
       ultimate: 'blinkBlast',
+      aiRange: WORLD_WIDTH,
       displayName: '瞬空烈破',
       animation: 'superUp',
       totalFrames: 49,
@@ -592,6 +651,7 @@ export const YANWU_CONFIG: FighterConfig = {
     superDown: {
       id: 'superDown',
       ultimate: 'skyCore',
+      aiRange: WORLD_WIDTH,
       displayName: '万象聚元',
       animation: 'superDown',
       totalFrames: 79,
@@ -635,7 +695,7 @@ export const YANWU_CONFIG: FighterConfig = {
       showSkillBanner: true,
       invulnStart: 1,
       invulnEnd: 28,
-      activatesBurstFrames: 600,
+      activatesBurstFrames: BURST_FRAMES,
       sfxEvents: [{ frame: 3, sfx: 'burstAura' }],
       vfxEvents: [
         { frame: 3, kind: 'flamePillar', offsetX: 0, offsetY: -28, color: '#facc15', secondaryColor: '#ffffff', duration: 30, scale: 1.65 },

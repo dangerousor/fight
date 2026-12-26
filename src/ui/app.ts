@@ -3,6 +3,7 @@ import { FIGHTER_ROSTER, getFighterById } from '../content/fighters';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y, SPRITE_H, SPRITE_W } from '../content/pixelPainter';
 import { AiController } from '../engine/ai';
 import { createMatchState, stepMatch } from '../engine/combat';
+import { fighterForm } from '../engine/forms';
 import { CONTROL_LAYOUTS, controlKeys, InputManager } from '../engine/input';
 import { PixelRenderer } from '../engine/renderer';
 import { SoundEngine } from '../engine/sound';
@@ -306,6 +307,8 @@ export class FightGameApp {
 
   private renderSelectOverlay(): void {
     const layout = this.input.getLayout();
+    const scrollTop = this.selectOverlay.querySelector('.select-columns')?.scrollTop ?? 0;
+    const focusIndex = Array.from(this.selectOverlay.querySelectorAll('button')).findIndex((btn) => btn === document.activeElement);
     const modeLabel =
       this.selectedMode === 'ai'
         ? '人机对战（1P vs AI）'
@@ -313,17 +316,18 @@ export class FightGameApp {
           ? '本地双人（1P vs 2P）'
           : '自由练习场（自动回气）';
 
-    const renderFighterCards = (slot: 0 | 1) =>
+    const portrait = (id: string, slot: PlayerSlot, awakened = false) => `
+      <canvas aria-hidden="true" width="${SPRITE_W * RENDER_SCALE}" height="${SPRITE_H * RENDER_SCALE}"
+        data-portrait-fighter="${id}:${slot}" data-awakened="${awakened}"></canvas>`;
+
+    const renderFighterCards = (slot: PlayerSlot) =>
       FIGHTER_ROSTER.map((f) => {
         const selected = slot === 0 ? this.p1FighterId === f.id : this.p2FighterId === f.id;
-        const cls = selected ? (slot === 0 ? 'selected-p1' : 'selected-p2') : '';
         return `
-          <button class="choice-card ${cls}" data-pick-fighter="${slot}:${f.id}" type="button">
-            <canvas class="portrait-canvas" width="${SPRITE_W * RENDER_SCALE}" height="${SPRITE_H * RENDER_SCALE}" data-portrait-fighter="${f.id}:${slot}"></canvas>
-            <div class="choice-meta">
-              <div class="choice-name">${f.name} · ${f.title}</div>
-              <div class="choice-sub">${f.archetype}</div>
-            </div>
+          <button class="fighter-choice" data-pick-fighter="${slot}:${f.id}" type="button" aria-pressed="${selected}"
+            aria-label="${slot + 1}P ${f.name} · ${f.title}" title="${f.name} · ${f.archetype}">
+            ${portrait(f.id, slot)}
+            <span>${f.name}</span>
           </button>
         `;
       }).join('');
@@ -331,47 +335,52 @@ export class FightGameApp {
     const renderAssistCards = (slot: 0 | 1) =>
       ASSIST_ROSTER.map((a) => {
         const selected = slot === 0 ? this.p1AssistId === a.id : this.p2AssistId === a.id;
-        const cls = selected ? (slot === 0 ? 'selected-p1' : 'selected-p2') : '';
         return `
-          <button class="choice-card ${cls}" data-pick-assist="${slot}:${a.id}" type="button">
-            <canvas class="portrait-canvas assist-portrait" width="64" height="64" data-portrait-assist="${a.id}"></canvas>
-            <div class="choice-meta">
-              <div class="choice-name">${a.name} · ${a.title}</div>
-              <div class="choice-sub">${a.description}</div>
-            </div>
+          <button class="choice-card" data-pick-assist="${slot}:${a.id}" type="button" aria-pressed="${selected}" title="${a.description}">
+            <canvas aria-hidden="true" width="64" height="64" data-portrait-assist="${a.id}"></canvas>
+            <span class="choice-meta">
+              <strong class="choice-name">${a.name}</strong>
+              <span class="choice-sub">${a.skillLabel}</span>
+            </span>
           </button>
         `;
       }).join('');
 
     const p2Label = this.selectedMode === 'ai' ? '2P（AI 对手）' : this.selectedMode === 'training' ? '2P（木桩对手）' : '2P 玩家';
+    const renderSide = (slot: PlayerSlot) => {
+      const fighter = getFighterById(slot === 0 ? this.p1FighterId : this.p2FighterId);
+      const label = slot === 0 ? '1P 玩家' : p2Label;
+      return `
+        <section class="player-select-box p${slot + 1}" aria-label="${label}">
+          <div class="player-box-title">
+            <span class="p${slot + 1}-dot">${label}</span>
+            <span>${fighter.name} · ${fighter.title}</span>
+          </div>
+          <div class="fighter-choices" role="group" aria-label="${slot + 1}P 主战">${renderFighterCards(slot)}</div>
+          <div class="form-preview">
+            <div>${portrait(fighter.id, slot)}常态</div>
+            <div class="form-description" aria-live="polite">
+              <strong>${fighter.archetype}</strong>
+              <span>${fighter.description}</span>
+              <b>觉醒 · ${fighter.moves.burst.displayName}</b>
+            </div>
+            <div>${portrait(fighter.id, slot, true)}觉醒</div>
+          </div>
+          <div class="assist-section-label">选择援护 · ${controlKeys(layout, slot).assist} 召唤</div>
+          <div class="assist-choices" role="group" aria-label="${slot + 1}P 援护">${renderAssistCards(slot)}</div>
+        </section>`;
+    };
 
     this.selectOverlay.innerHTML = `
       <div class="select-panel">
         <div class="select-header">
-          <h2>选择出战角色与援护 · ${modeLabel}</h2>
+          <h2>选择角色 <span>${modeLabel}</span></h2>
           <button class="pixel-btn" id="btn-back-title" type="button">返回标题</button>
         </div>
 
         <div class="select-columns">
-          <section class="player-select-box p1">
-            <div class="player-box-title">
-              <span class="p1-dot">1P 玩家</span>
-              <span>主战：${getFighterById(this.p1FighterId).name} / 援护：${getAssistById(this.p1AssistId).name}</span>
-            </div>
-            <div class="fighter-choices">${renderFighterCards(0)}</div>
-            <div class="assist-section-label">选择援护角色（战斗中按 ${controlKeys(layout, 0).assist} 召唤）</div>
-            <div class="fighter-choices">${renderAssistCards(0)}</div>
-          </section>
-
-          <section class="player-select-box p2">
-            <div class="player-box-title">
-              <span class="p2-dot">${p2Label}</span>
-              <span>主战：${getFighterById(this.p2FighterId).name} / 援护：${getAssistById(this.p2AssistId).name}</span>
-            </div>
-            <div class="fighter-choices">${renderFighterCards(1)}</div>
-            <div class="assist-section-label">选择援护角色（战斗中按 ${controlKeys(layout, 1).assist} 召唤）</div>
-            <div class="fighter-choices">${renderAssistCards(1)}</div>
-          </section>
+          ${renderSide(0)}
+          ${renderSide(1)}
         </div>
 
         <div class="select-footer">
@@ -384,11 +393,11 @@ export class FightGameApp {
                   <button class="pixel-btn ${this.aiDifficulty === 'normal' ? 'active' : ''}" data-diff="normal" type="button">普通</button>
                   <button class="pixel-btn ${this.aiDifficulty === 'hard' ? 'active' : ''}" data-diff="hard" type="button">困难</button>
                 `
-                : `<span>地图：<strong>云巅武道台</strong>（支持镜像对战自动换色）</span>`
+                : `<span>云巅武道台 · 镜像自动换色</span>`
             }
           </div>
-          <button class="pixel-btn primary" id="btn-start-battle" type="button" style="font-size:15px;padding:8px 22px;">
-            开始战斗 FIGHT!
+          <button class="pixel-btn primary" id="btn-start-battle" type="button">
+            开始战斗 <span>FIGHT!</span>
           </button>
         </div>
       </div>
@@ -399,12 +408,13 @@ export class FightGameApp {
       const [id, slotStr] = c.dataset.portraitFighter!.split(':');
       const fighter = getFighterById(id);
       const useAlt = slotStr === '1' && this.p1FighterId === id;
-      const frame = this.sprites.getFighterFrame(fighter, 'idle', 0, useAlt, false);
+      const frame = this.sprites.getFighterFrame(fighter, 'idle', 0, useAlt, c.dataset.awakened === 'true');
       const pctx = c.getContext('2d')!;
       pctx.imageSmoothingEnabled = false;
       pctx.clearRect(0, 0, c.width, c.height);
       pctx.scale(RENDER_SCALE, RENDER_SCALE);
       pctx.translate(SPRITE_CENTER_X, SPRITE_FOOT_Y);
+      if (slotStr === '1') pctx.scale(-1, 1);
       drawFighterSprite(pctx, frame);
     });
 
@@ -454,6 +464,10 @@ export class FightGameApp {
       this.sound.unlock();
       this.startBattle();
     });
+    this.selectOverlay.querySelector('.select-columns')!.scrollTop = scrollTop;
+    const focused = this.selectOverlay.querySelectorAll('button')[focusIndex];
+    focused?.focus({ preventScroll: true });
+    focused?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   private startBattle(): void {
@@ -518,6 +532,8 @@ export class FightGameApp {
     const layout = this.input.getLayout();
     const renderCol = (slot: PlayerSlot) => {
       const f = getFighterById(slot === 0 ? this.p1FighterId : this.p2FighterId);
+      const awakened = this.screen === 'battle' && !!this.match?.fighters[slot].burstFrames;
+      const form = fighterForm(f, awakened);
       const k = controlKeys(layout, slot);
       const isLeft = this.screen === 'battle' && this.match
         ? this.match.fighters[slot].x <= this.match.fighters[slot === 0 ? 1 : 0].x
@@ -550,7 +566,7 @@ export class FightGameApp {
       const chain = `${k.attack} › ${k.attack}`;
       return `
         <div class="movelist-col ${f.theme}">
-          <h4>${slot + 1}P · ${f.name} <span>前 ${isLeft ? k.right : k.left}　后 ${isLeft ? k.left : k.right}</span></h4>
+          <h4>${slot + 1}P · ${f.name} · ${awakened ? '觉醒' : '常态'} <span>前 ${isLeft ? k.right : k.left}　后 ${isLeft ? k.left : k.right}</span></h4>
           <div class="move-basics">${k.down} 格挡 · ${k.jump} 跳跃／二段跳 · ${k.dash} 瞬步／替身 · ${k.assist} 援护</div>
           <div class="combo-routes">
             <strong>换边</strong><span>${chain} › 前+${k.attack} › 后+${k.attack} › ${k.attack} × 3</span>
@@ -560,13 +576,15 @@ export class FightGameApp {
             <strong>接力</strong><span>${chain}+${k.assist} › 援护命中 › 前+${k.special}</span>
           </div>
           ${commands.map(([id, input]) => {
-            const move = f.moves[id];
+            if (id === 'burst' && awakened) return '';
+            const move = id === 'burst' ? f.moves.burst : form.moves[id];
+            const tip = id === 'burst' ? f.moveListSummary.burst : form.moveListSummary[id];
             const cost = move.energyCost ? `<small>${move.energyCost / ENERGY_PER_BAR}格</small>` : '';
             return `
               <div class="move-row">
                 <span class="move-input">${input}</span>
-                <strong>${id === 'light1' ? '普攻五连' : move.displayName}${cost}</strong>
-                <span class="move-desc">${f.moveListSummary[id]}</span>
+                <strong>${id === 'light1' ? `${move.displayName}五连` : move.displayName}${cost}</strong>
+                <span class="move-desc">${move.groundOnly && move.ultimate ? '地面：' : ''}${tip}</span>
               </div>`;
           }).join('')}
         </div>
@@ -584,7 +602,8 @@ export class FightGameApp {
         <div class="move-basics">
           <strong>＋ 同时按，› 依次按。</strong>前是朝向对手，换边后反过来。${layout === 'classic' ? 'N1 至 N6 指小键盘。' : ''}<br>
           普攻前四段命中后可插入前攻、后攻各一次，松开方向继续普攻。发波先单按技能，松开后马上按方向＋技能补招。下接前不必搓斜向。<br>
-          上方援护独立三格：主动叫人扣两格，受击或格挡硬直中解围扣三格；使用后停回两秒。耐力 ≥ 55 可瞬步替身。下方三格气供超必杀和爆气使用。F1 显示判定框。
+          上方援护独立三格：主动叫人扣两格，受击或格挡硬直中解围扣三格；使用后停回两秒。耐力 ≥ 55 可瞬步替身。F1 显示判定框。<br>
+          <strong>地面满三格时，攻击＋跳跃爆气。</strong>觉醒后整套换招，所有必杀每次一格，可重复使用，不改变觉醒剩余时间。
         </div>
 
         <div class="movelist-grid">

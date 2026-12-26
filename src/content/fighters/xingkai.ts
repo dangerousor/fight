@@ -1,5 +1,6 @@
 import { GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from '../../engine/finishers';
-import type { FighterConfig, HitboxSpec } from '../../engine/types';
+import { BURST_FRAMES, type FighterConfig, type HitboxSpec } from '../../engine/types';
+import { form, hit, shot, skill, step } from './kit';
 import { comboLinks } from './links';
 
 const METEORS: HitboxSpec[] = Array.from({ length: 10 }, (_, i) => ({
@@ -9,13 +10,66 @@ const METEORS: HitboxSpec[] = Array.from({ length: 10 }, (_, i) => ({
   energyGainAttacker: 0, energyGainDefender: 3, sfx: 'barrageTick', sparkColor: '#9cecff',
 }));
 
+const ice = '#83e9ff';
+const halo = form('awakened', {
+  name: '星环', tip: '低身抢攻，回环拳击飞', reach: 43, stride: 1.5, startup: 3, power: 29,
+  lights: ['环刃刺', '旋胫', '逆轴踢', '截星肘', '回环穿拳'], projectile: 'ring', color: ice, speed: 10,
+}, {
+  specialNeutral: skill('回轨飞环', '去、回各能命中一次', 29, {
+    projectiles: [shot('ring', ice, 6, 8, 27, { returnFrame: 18, lifeFrames: 40, width: 25, height: 24 })],
+  }),
+  specialForward: skill('绕身追拳', '首击命中才绕后追打', 24, {
+    velocityEvents: [step(1, 10)], crossOnHitFrame: 8, launcherCancelFrame: 11, cancelEnd: 19,
+    hitboxes: [hit(4, 43, 21, { endFrame: 7 }), hit(11, 51, 35)],
+  }),
+  specialBack: skill('逆轨留环', '翻身后退，飞环短程折返', 27, {
+    velocityEvents: [step(2, -5, -4)], projectiles: [shot('ring', ice, 3, 4, 25, { returnFrame: 10, lifeFrames: 35 })],
+  }),
+  specialUp: skill('环月双踢', '跃起后连踢两次', 27, {
+    velocityEvents: [step(3, 4, -6)], hitboxes: [
+      hit(4, 47, 26, { launches: true, knockbackY: -5 }), hit(9, 53, 37, { knockbackY: -7, height: 48 }),
+    ],
+  }),
+  specialDown: skill('掠地双环', '分两次压制下路', 28, {
+    projectiles: [5, 11].map((f) => shot('ring', ice, f, 8, 27, { offsetY: -10, knockdown: f === 11 })),
+  }),
+  specialMotion: skill('缠星连打', '卷入三击，末段可挑空', 30, {
+    animation: 'barrage', launcherCancelFrame: 14, cancelEnd: 23, velocityEvents: [step(2, 6)],
+    hitboxes: [5, 9, 14].map((f) => hit(f, 50, 23, { knockbackX: f === 14 ? 2 : -2 })),
+  }),
+  airSpecial: skill('天轨回旋', '飞环沿斜线返回', 24, {
+    projectiles: [shot('ring', ice, 4, 7, 30, { vy: 3, returnFrame: 12, lifeFrames: 28 })],
+  }),
+  super1: skill('并星双轨', '高低两环交错折返', 38, {
+    projectiles: [7, 12].map((f) => shot('ring', ice, f, 10, 29, {
+      offsetY: f === 7 ? -37 : -14, returnFrame: 17, lifeFrames: 38, width: 24, height: 24,
+    })),
+  }),
+  superUp: skill('星弧折跃', '挑空命中，折至另一侧踢落', 39, {
+    aiRange: 92, velocityEvents: [step(2, 9), step(7, 2.5, -6.5)], crossOnHitFrame: 13,
+    hitboxes: [
+      hit(6, 55, 44, { knockbackY: -7, launches: true }),
+      hit(16, 64, 76, { offsetY: -16, height: 51, knockbackY: 11, knockdown: true }),
+    ],
+  }),
+  superDown: skill('坠轨锁投', '近距擒住破防，转一圈砸落', 55, {
+    ultimate: 'spiralThrow', aiRange: 69, groundOnly: true, velocityEvents: [step(2, 7), step(GRAB_END, 0)],
+    hitboxes: [
+      hit(4, 34, 21, { endFrame: GRAB_END, guardBreak: true, hitstun: 46, launches: true, knockbackX: 0, knockbackY: -2 }),
+      hit(THROW_IMPACT, 62, 108, { endFrame: THROW_IMPACT, offsetX: 0, width: 62, height: 64,
+        knockbackY: 13, knockdown: true, sfx: 'cometImpact' }),
+    ],
+  }),
+});
+
 export const XINGKAI_CONFIG: FighterConfig = {
   id: 'xingkai',
   name: '星铠',
   title: '苍星战甲斗士',
   archetype: '音速连拳 · 回旋投技',
-  description: '高速拳轨汇成一记重拳；贴身抓住对手后，回旋升空再倒摔。',
+  description: '高速拳打接近身投。肩甲展环后，可以借飞环回程绕到对手身后。',
   theme: 'star',
+  awakened: halo,
   maxHp: 980,
   walkSpeed: 3.45,
   jumpVelocity: -11.2,
@@ -92,7 +146,7 @@ export const XINGKAI_CONFIG: FighterConfig = {
     super1: '五连发流星弹幕',
     superUp: '十道拳轨合为一记贯穿重拳',
     superDown: '贴身破防抓取，回旋升空倒摔',
-    burst: '强化移动、瞬步与伤害',
+    burst: '肩甲展环，折返压制与追投',
   },
   moves: {
     ...comboLinks('star'),
@@ -550,6 +604,7 @@ export const XINGKAI_CONFIG: FighterConfig = {
     superUp: {
       id: 'superUp',
       ultimate: 'meteorRush',
+      aiRange: 265,
       displayName: '流星贯空拳',
       animation: 'superUp',
       totalFrames: 62,
@@ -581,6 +636,7 @@ export const XINGKAI_CONFIG: FighterConfig = {
     superDown: {
       id: 'superDown',
       ultimate: 'spiralThrow',
+      aiRange: 72,
       displayName: '星轮逆落',
       animation: 'superDown',
       totalFrames: 60,
@@ -620,7 +676,7 @@ export const XINGKAI_CONFIG: FighterConfig = {
       showSkillBanner: true,
       invulnStart: 1,
       invulnEnd: 28,
-      activatesBurstFrames: 600,
+      activatesBurstFrames: BURST_FRAMES,
       sfxEvents: [{ frame: 3, sfx: 'burstAura' }],
       vfxEvents: [
         { frame: 3, kind: 'starBurst', offsetX: 0, offsetY: -28, color: '#7dd3fc', secondaryColor: '#ffffff', duration: 30, scale: 1.7 },

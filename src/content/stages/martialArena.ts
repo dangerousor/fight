@@ -1,10 +1,20 @@
-import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, STAGE_LEFT, STAGE_RIGHT, WORLD_WIDTH } from '../../engine/types';
+import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, STAGE_LEFT, STAGE_RIGHT, WORLD_WIDTH, type FighterTheme } from '../../engine/types';
 
 export interface StageCamera {
   x: number;
   y: number;
   zoom: number;
 }
+
+const skies: Record<FighterTheme, string[]> = {
+  star: ['#050819', '#091130', '#0f1c49', '#172963', '#1d3678'],
+  flame: ['#1b070c', '#3c0d14', '#6b1a14', '#9c2c13', '#c84b14'],
+  prism: ['#061721', '#0a2430', '#134147', '#20625b', '#397e6b'],
+  blade: ['#190d1b', '#351127', '#641c35', '#89273d', '#b74a41'],
+  kite: ['#061915', '#0a3027', '#165043', '#206754', '#2f8566'],
+  chime: ['#170c21', '#34133b', '#501751', '#782c63', '#ac4364'],
+  magnet: ['#0e0a20', '#22123e', '#341e61', '#472d86', '#6442a1'],
+};
 
 /**
  * Cloud Martial Arena ("云巅武道台")
@@ -15,15 +25,10 @@ export function renderMartialArenaStage(
   ctx: CanvasRenderingContext2D,
   cam: StageCamera,
   frameCount: number,
-  superTheme: 'flame' | 'star' | null
+  superTheme: FighterTheme | null
 ): void {
   // 1) Crisp banded 16-bit sky gradient
-  const skyBands =
-    superTheme === 'star'
-      ? ['#050819', '#091130', '#0f1c49', '#172963', '#1d3678']
-      : superTheme === 'flame'
-        ? ['#1b070c', '#3c0d14', '#6b1a14', '#9c2c13', '#c84b14']
-        : ['#181633', '#2e1f4d', '#5d2b57', '#a8444e', '#df7642', '#f3b258'];
+  const skyBands = superTheme ? skies[superTheme] : ['#181633', '#2e1f4d', '#5d2b57', '#a8444e', '#df7642', '#f3b258'];
 
   const bandH = Math.ceil(LOGIC_HEIGHT / skyBands.length);
   for (let i = 0; i < skyBands.length; i++) {
@@ -88,7 +93,7 @@ export function renderMartialArenaStage(
   // 2) Parallax drifting pixel cloud sea (0.18x)
   const cloudDrift = (frameCount * 0.14) % 160;
   const cloudPar = (cam.x - WORLD_WIDTH * 0.5) * 0.18;
-  ctx.fillStyle = superTheme === 'star' ? '#1e3a8a' : superTheme === 'flame' ? '#7c2d12' : '#d97a6c';
+  ctx.fillStyle = superTheme === 'flame' ? '#7c2d12' : superTheme ? skyBands[3] : '#d97a6c';
   for (let i = -1; i < 6; i++) {
     const cx = Math.round(i * 120 - cloudDrift - cloudPar * 0.4);
     const cy = 150 + (i % 2) * 8;
@@ -96,7 +101,7 @@ export function renderMartialArenaStage(
     ctx.fillRect(cx + 12, cy - 8, 52, 10);
     ctx.fillRect(cx + 28, cy - 13, 24, 6);
   }
-  ctx.fillStyle = superTheme === 'star' ? '#172554' : superTheme === 'flame' ? '#431407' : '#a84d62';
+  ctx.fillStyle = superTheme === 'flame' ? '#431407' : superTheme ? skyBands[2] : '#a84d62';
   for (let i = -1; i < 6; i++) {
     const cx = Math.round(i * 130 + cloudDrift * 0.7 - cloudPar * 0.6);
     const cy = 166 + (i % 2) * 6;

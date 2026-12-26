@@ -24,11 +24,11 @@ export function spiralPose(f: FighterRuntime) {
   if (f.currentMove?.ultimate !== 'spiralThrow' || !f.moveConnected || !f.target ||
       f.stateFrame <= GRAB_END || f.stateFrame >= THROW_IMPACT) return null;
   const t = (f.stateFrame - GRAB_END) / (THROW_IMPACT - GRAB_END);
-  const angle = f.facing * 3 * Math.PI * t;
+  const angle = f.facing * (f.moveAwakened ? 2 : 3) * Math.PI * t;
   const base = f.target.y + (GROUND_Y - f.target.y) * t ** 3;
   return {
     x: f.target.x,
-    y: base - 102 * Math.sin(t * Math.PI) - 5,
+    y: base - (f.moveAwakened ? 72 : 102) * Math.sin(t * Math.PI) - 5,
     dx: f.facing * 11 * Math.cos(angle),
     dy: f.facing * 11 * Math.sin(angle),
     angle,

@@ -1,4 +1,5 @@
 import { BLINK_FRAME, CORE_IMPACT, GRAB_END, THROW_IMPACT, skyCore, spiralPose } from './finishers';
+import { awakenedPose, nextMove, requiredEnergy } from './forms';
 import { getInputDirection, trackMotion } from './input';
 import {
   ASSIST_PER_BAR,
@@ -76,6 +77,7 @@ export function createFighterRuntime(
     stateFrame: 0,
     anim: 'idle',
     currentMove: null,
+    moveAwakened: false,
     moveSerial: 0,
     moveHitIds: new Set<string>(),
     moveConnected: false,
@@ -276,7 +278,7 @@ function spawnAfterimage(state: MatchState, fighter: FighterRuntime, duration: n
       anim: fighter.anim,
       animFrame: fighter.stateFrame,
       useAltPalette: fighter.useAltPalette,
-      burstActive: fighter.burstFrames > 0,
+      burstActive: awakenedPose(fighter),
     });
 }
 
@@ -301,12 +303,14 @@ function spawnProjectileFromSpec(
     id: state.nextEntityId++,
     ownerSlot,
     sourceMove,
+    burstActive: sourceMove === null ? state.fighters[ownerSlot].burstFrames > 0 : state.fighters[ownerSlot].moveAwakened,
+    returnFrame: spec.returnFrame,
     kind: spec.kind,
     x,
     y,
     vx: facing * spec.vx,
     vy: spec.vy,
-    facing,
+    facing: spec.vx < 0 ? (facing === 1 ? -1 : 1) : facing,
     width: spec.width,
     height: spec.height,
     life: spec.lifeFrames,
@@ -343,8 +347,7 @@ function startMove(
   opponent: FighterRuntime,
   move: MoveDef
 ): boolean {
-  if (move.energyCost > 0 && fighter.energy < move.energyCost) return false;
-  if (move.requiresFullEnergy && fighter.energy < MAX_ENERGY) return false;
+  if (fighter.energy < requiredEnergy(move)) return false;
   if (move.airOnly && fighter.grounded) return false;
   if (move.groundOnly && !fighter.grounded) return false;
 
@@ -358,6 +361,7 @@ function startMove(
     ? fighter.currentMove?.nextComboMove ?? fighter.comboResume
     : undefined;
   fighter.currentMove = move;
+  fighter.moveAwakened = fighter.burstFrames > 0 || move.id === 'burst';
   fighter.target = move.ultimate === 'blinkBlast' || move.ultimate === 'skyCore'
     ? { x: opponent.x, y: opponent.y }
     : undefined;
@@ -385,7 +389,7 @@ function startMove(
     addShake(state, 18, 5);
     spawnVfx(
       state,
-      fighter.config.theme === 'flame' ? 'flamePillar' : 'starBurst',
+      burstEffect(fighter),
       fighter.x,
       fighter.y - 22,
       fighter.facing,
@@ -411,12 +415,7 @@ function startMove(
   }
 
   if (move.showSkillBanner) {
-    const bannerColor =
-      fighter.config.theme === 'flame'
-        ? fighter.burstFrames > 0
-          ? '#fde047'
-          : '#ff8a3d'
-        : '#67e8f9';
+    const bannerColor = (fighter.moveAwakened ? fighter.config.burstPalette : fighter.config.paletteP1).auraPrimary;
     pushBanner(state, fighter.slot, move.displayName, undefined, bannerColor, 62);
   }
 
@@ -581,9 +580,7 @@ function tryPickAttackMove(fighter: FighterRuntime, input: InputSnapshot): { mov
     if (direction === 'up' || direction === 'down') {
       return { moveId: direction === 'up' ? 'superUp' : 'superDown', consumedKey: 'superBtn' };
     }
-    if (fighter.energy >= ENERGY_PER_BAR) {
-      return { moveId: 'super1', consumedKey: 'superBtn' };
-    }
+    return { moveId: 'super1', consumedKey: 'superBtn' };
   }
 
   // 3) Special (U / 4)
@@ -652,10 +649,13 @@ function handleFighterControl(
   }
 
   let picked = tryPickAttackMove(fighter, input);
-  if (picked && fighter.config.moves[picked.moveId].ultimate && fighter.energy < MAX_ENERGY) {
-    pushBanner(state, fighter.slot, '气不足 · 需要 3 格', undefined, '#fcd34d', 38);
-    consumeInput?.(fighter.slot, 'superBtn');
-    picked = null;
+  if (picked?.consumedKey === 'superBtn') {
+    const cost = requiredEnergy(nextMove(fighter, picked.moveId));
+    if (fighter.energy < cost) {
+      pushBanner(state, fighter.slot, `气不足 · 需要 ${cost / ENERGY_PER_BAR} 格`, undefined, '#fcd34d', 38);
+      consumeInput?.(fighter.slot, 'superBtn');
+      picked = null;
+    }
   }
 
   if (fighter.state === 'attack' && fighter.currentMove) {
@@ -669,8 +669,8 @@ function handleFighterControl(
         if (fighter.waveFollow) consumeInput?.(fighter.slot, 'special');
       }
       if (fighter.waveFollow) {
-        if (fighter.stateFrame >= move.projectiles[0].frame) {
-          startMove(state, fighter, opponent, fighter.config.moves[fighter.waveFollow]);
+        if (move.projectiles.every((shot) => fighter.stateFrame >= shot.frame)) {
+          startMove(state, fighter, opponent, nextMove(fighter, fighter.waveFollow));
         }
         return;
       }
@@ -719,7 +719,7 @@ function handleFighterControl(
       next = picked.moveId;
     }
     if (!next && relay) next = picked.moveId;
-    if (next && startMove(state, fighter, opponent, fighter.config.moves[next])) {
+    if (next && startMove(state, fighter, opponent, nextMove(fighter, next))) {
       consumeInput?.(fighter.slot, picked.consumedKey);
     }
     return;
@@ -752,7 +752,7 @@ function handleFighterControl(
 
   // Attacks / Specials / Supers / Burst
   if (picked) {
-    const move = fighter.config.moves[picked.moveId];
+    const move = nextMove(fighter, picked.moveId);
     if (startMove(state, fighter, opponent, move)) {
       consumeInput?.(fighter.slot, picked.consumedKey);
       if (picked.moveId === 'burst') {
@@ -831,6 +831,12 @@ function blinkAcross(state: MatchState, fighter: FighterRuntime, x: number, dist
   spawnVfx(state, 'dashRing', fighter.x, fighter.y - 24, fighter.facing, '#f0fbff', '#ffffff', 11);
 }
 
+function burstEffect(fighter: FighterRuntime): VfxKind {
+  if (fighter.config.theme === 'flame') return 'flamePillar';
+  if (fighter.config.theme === 'star') return 'starBurst';
+  return 'dashRing';
+}
+
 function updateFighterStateAndPhysics(
   state: MatchState,
   fighter: FighterRuntime,
@@ -846,7 +852,7 @@ function updateFighterStateAndPhysics(
     if (state.frameCount % 6 === 0) {
       spawnVfx(
         state,
-        fighter.config.theme === 'flame' ? 'flamePillar' : 'starBurst',
+        burstEffect(fighter),
         fighter.x + (Math.sin(state.frameCount * 0.7) * 10),
         fighter.y - 18,
         fighter.facing,
@@ -918,7 +924,8 @@ function updateFighterStateAndPhysics(
     }
   } else if (fighter.state === 'attack' && fighter.currentMove) {
     const move = fighter.currentMove;
-    if (move.id === 'cross' && fighter.stateFrame === 3 && opponent.state === 'hurt') {
+    if (opponent.state === 'hurt' && ((move.id === 'cross' && fighter.stateFrame === 3) ||
+        (move.crossOnHitFrame === fighter.stateFrame && fighter.moveConnected))) {
       blinkAcross(state, fighter, opponent.x, 32);
     }
     if (move.ultimate === 'blinkBlast' && fighter.stateFrame === BLINK_FRAME && fighter.target) {
@@ -998,7 +1005,7 @@ function updateFighterStateAndPhysics(
       }
     }
 
-    if (fighter.grounded && !move.ultimate && !move.velocityEvents?.some((v) => v.frame === f)) {
+    if (fighter.grounded && (!move.ultimate || move.ultimate === 'technique') && !move.velocityEvents?.some((v) => v.frame === f)) {
       fighter.vx *= 0.8;
     }
 
@@ -1046,7 +1053,8 @@ function updateFighterStateAndPhysics(
     const suspendGravity =
       fighter.state === 'dash' ||
       (fighter.state === 'attack' &&
-        (fighter.currentMove?.id === 'super1' || fighter.currentMove?.ultimate));
+        (fighter.currentMove?.id === 'super1' ||
+          (fighter.currentMove?.ultimate && fighter.currentMove.ultimate !== 'technique')));
     if (!suspendGravity) {
       fighter.vy += GRAVITY;
     }
@@ -1106,6 +1114,7 @@ function applyHitToDefender(
   defender: FighterRuntime,
   params: {
     meleeMove?: MoveId;
+    burstActive: boolean;
     damage: number;
     chipDamage: number;
     hitstun: number;
@@ -1129,7 +1138,7 @@ function applyHitToDefender(
   if (defender.invulnFrames > 0 || defender.state === 'defeat') return false;
 
   const isBlocking = defender.state === 'block' && defender.facing !== params.attackDir;
-  const burstDamageMult = attacker.burstFrames > 0 ? 1.24 : 1;
+  const burstDamageMult = params.burstActive ? 1.24 : 1;
 
   if (isBlocking && !params.guardBreak) {
     const chip = Math.round(params.chipDamage * burstDamageMult);
@@ -1252,6 +1261,7 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
           defender,
           {
             meleeMove: move.id,
+            burstActive: attacker.moveAwakened,
             damage: hb.damage,
             chipDamage: hb.chipDamage ?? Math.max(2, Math.round(hb.damage * 0.14)),
             hitstun: hb.hitstun,
@@ -1268,7 +1278,7 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
             knockdown: hb.knockdown,
             guardBreak: hb.guardBreak,
             sfx: hb.sfx,
-            sparkColor: hb.sparkColor ?? (attacker.config.theme === 'flame' ? '#fb923c' : '#38bdf8'),
+            sparkColor: hb.sparkColor ?? attacker.config.paletteP1.auraPrimary,
           },
           events
         );
@@ -1335,6 +1345,15 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
         continue;
       }
     } else {
+      // Returning attacks can hit once on each leg, even if the first was blocked.
+      if (p.returnFrame !== undefined && p.maxLife - p.life === p.returnFrame) {
+        p.vx = -p.vx;
+        p.vy = -p.vy;
+        p.facing = p.facing === 1 ? -1 : 1;
+        p.hitsRemaining = 1;
+        p.hitCooldown = 0;
+        p.returnFrame = undefined;
+      }
       p.x += p.vx;
       p.y += p.vy;
     }
@@ -1362,6 +1381,7 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
         owner,
         defender,
         {
+          burstActive: p.burstActive,
           damage: p.damage,
           chipDamage: p.chipDamage,
           hitstun: p.hitstun,
@@ -1388,7 +1408,7 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
         owner.moveConnected = true;
       }
 
-      if (!p.piercing && p.hitsRemaining <= 0) {
+      if (!p.piercing && p.returnFrame === undefined && p.hitsRemaining <= 0) {
         spawnVfx(state, 'explosion', p.x, p.y, p.facing, p.colorPrimary, p.colorSecondary, 14, 0.9);
         state.projectiles.splice(i, 1);
       }
