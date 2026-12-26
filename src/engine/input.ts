@@ -1,4 +1,4 @@
-import type { ControlLayoutId, InputSnapshot, PlayerSlot } from './types';
+import type { CommandDirection, ControlLayoutId, Facing, FighterRuntime, InputSnapshot, PlayerSlot } from './types';
 
 export interface KeyBindingSet {
   left: string[];
@@ -107,6 +107,21 @@ export const CONTROL_LAYOUTS: Record<ControlLayoutId, ControlLayoutMeta> = {
   },
 };
 
+const ARROW_NAMES: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
+
+export function controlKeys(layout: ControlLayoutId, slot: PlayerSlot) {
+  const bindings = CONTROL_LAYOUTS[layout].bindings[slot];
+  const key = (action: keyof KeyBindingSet) => {
+    const code = bindings[action][0];
+    return ARROW_NAMES[code] ?? code.replace(/^Key/, '').replace(/^Numpad/, 'N');
+  };
+  return {
+    left: key('left'), right: key('right'), up: key('up'), down: key('down'),
+    attack: key('attack'), jump: key('jump'), dash: key('dash'),
+    special: key('special'), superBtn: key('superBtn'), assist: key('assist'),
+  };
+}
+
 export function createEmptyInput(): InputSnapshot {
   return {
     left: false,
@@ -133,6 +148,36 @@ type ActionKey = 'attack' | 'jump' | 'dash' | 'special' | 'superBtn' | 'assist';
 const ACTION_KEYS: ActionKey[] = ['attack', 'jump', 'dash', 'special', 'superBtn', 'assist'];
 const BUFFER_FRAMES = 6;
 
+export function getInputDirection(input: InputSnapshot): CommandDirection {
+  if (input.up) return 'up';
+  if (input.down) return 'down';
+  if (input.left !== input.right) return input.left ? 'left' : 'right';
+  return 'neutral';
+}
+
+export function trackMotion(fighter: FighterRuntime, facing: Facing, input: InputSnapshot): void {
+  const motion = fighter.motion;
+  const forward = facing === 1 ? input.right : input.left;
+  const back = facing === 1 ? input.left : input.right;
+  if (input.resetMotion || motion.facing !== facing || back || input.up) {
+    motion.facing = facing;
+    motion.downFrames = 0;
+    motion.readyFrames = 0;
+    motion.downHeld = false;
+  }
+  if (motion.downFrames > 0) motion.downFrames--;
+  if (motion.readyFrames > 0 && !input.specialPressed) motion.readyFrames--;
+  // Require a fresh down edge, not a long-held guard or a single diagonal.
+  if (input.down && !motion.downHeld && !forward && !back && !input.up) {
+    motion.downFrames = 15;
+    motion.readyFrames = 0;
+  } else if (motion.downFrames > 0 && forward && (!input.down || input.specialPressed)) {
+    motion.downFrames = 0;
+    motion.readyFrames = BUFFER_FRAMES;
+  }
+  motion.downHeld = input.down;
+}
+
 export class InputManager {
   private layout: ControlLayoutId = 'classic';
   private heldCodes = new Set<string>();
@@ -144,6 +189,8 @@ export class InputManager {
     { attack: 0, jump: 0, dash: 0, special: 0, superBtn: 0, assist: 0 },
     { attack: 0, jump: 0, dash: 0, special: 0, superBtn: 0, assist: 0 },
   ];
+  private pressDirections: [Partial<Record<ActionKey, CommandDirection>>, Partial<Record<ActionKey, CommandDirection>>] = [{}, {}];
+  private resetMotion = [false, false];
   private listenersAttached = false;
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
@@ -184,6 +231,8 @@ export class InputManager {
   clearAll(): void {
     this.heldCodes.clear();
     for (const slot of [0, 1] as const) {
+      this.resetMotion[slot] = true;
+      this.pressDirections[slot] = {};
       for (const k of ACTION_KEYS) {
         this.prevActionState[slot][k] = false;
         this.actionBuffers[slot][k] = 0;
@@ -219,13 +268,15 @@ export class InputManager {
     return false;
   }
 
-  pollSlot(slot: PlayerSlot): InputSnapshot {
+  pollSlot(slot: PlayerSlot, hitstop = false): InputSnapshot {
     const set = CONTROL_LAYOUTS[this.layout].bindings[slot];
     const snap = createEmptyInput();
     snap.left = this.isPressed(set.left);
     snap.right = this.isPressed(set.right);
     snap.up = this.isPressed(set.up);
     snap.down = this.isPressed(set.down);
+    snap.resetMotion = this.resetMotion[slot];
+    this.resetMotion[slot] = false;
 
     for (const key of ACTION_KEYS) {
       const nowHeld = this.isPressed(set[key]);
@@ -233,7 +284,8 @@ export class InputManager {
       snap[key] = nowHeld;
       if (nowHeld && !wasHeld) {
         this.actionBuffers[slot][key] = BUFFER_FRAMES;
-      } else if (this.actionBuffers[slot][key] > 0) {
+        this.pressDirections[slot][key] = getInputDirection(snap);
+      } else if (!hitstop && this.actionBuffers[slot][key] > 0) {
         this.actionBuffers[slot][key] -= 1;
       }
       this.prevActionState[slot][key] = nowHeld;
@@ -245,6 +297,10 @@ export class InputManager {
     snap.specialPressed = this.actionBuffers[slot].special > 0;
     snap.superPressed = this.actionBuffers[slot].superBtn > 0;
     snap.assistPressed = this.actionBuffers[slot].assist > 0;
+    // Releasing a direction during hitstop must not change a buffered command.
+    if (snap.attackPressed) snap.attackDirection = this.pressDirections[slot].attack;
+    if (snap.specialPressed) snap.specialDirection = this.pressDirections[slot].special;
+    if (snap.superPressed) snap.superDirection = this.pressDirections[slot].superBtn;
     return snap;
   }
 

@@ -1,21 +1,26 @@
 import { ASSIST_ROSTER, getAssistById } from '../content/assists';
 import { FIGHTER_ROSTER, getFighterById } from '../content/fighters';
+import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y, SPRITE_H, SPRITE_W } from '../content/pixelPainter';
 import { AiController } from '../engine/ai';
 import { createMatchState, stepMatch } from '../engine/combat';
-import { CONTROL_LAYOUTS, InputManager } from '../engine/input';
+import { CONTROL_LAYOUTS, controlKeys, InputManager } from '../engine/input';
 import { PixelRenderer } from '../engine/renderer';
 import { SoundEngine } from '../engine/sound';
 import { SpriteBank } from '../engine/spriteSheet';
 import {
+  ENERGY_PER_BAR,
   FIXED_DT,
   LOGIC_HEIGHT,
   LOGIC_WIDTH,
+  RENDER_SCALE,
   type AiDifficulty,
   type CombatEvent,
   type ControlLayoutId,
   type GameMode,
+  type GuideMoveId,
   type InputSnapshot,
   type MatchState,
+  type PlayerSlot,
 } from '../engine/types';
 
 type ScreenKind = 'title' | 'select' | 'battle';
@@ -94,7 +99,7 @@ export class FightGameApp {
       </header>
 
       <main class="stage-shell">
-        <canvas id="game-canvas" width="${LOGIC_WIDTH}" height="${LOGIC_HEIGHT}"></canvas>
+        <canvas id="game-canvas" width="${LOGIC_WIDTH * RENDER_SCALE}" height="${LOGIC_HEIGHT * RENDER_SCALE}"></canvas>
         <div class="overlay-layer" id="overlay-title"></div>
         <div class="overlay-layer hidden" id="overlay-select"></div>
         <div class="overlay-layer hidden" id="overlay-modal"></div>
@@ -106,6 +111,7 @@ export class FightGameApp {
 
     this.canvas = this.root.querySelector<HTMLCanvasElement>('#game-canvas')!;
     this.ctx = this.canvas.getContext('2d')!;
+    this.ctx.scale(RENDER_SCALE, RENDER_SCALE);
     this.ctx.imageSmoothingEnabled = false;
 
     this.titleOverlay = this.root.querySelector('#overlay-title')!;
@@ -126,6 +132,7 @@ export class FightGameApp {
       this.input.setLayout(next);
       this.updateToolbarAndKeybar();
       if (this.screen === 'title') this.renderTitleOverlay();
+      if (this.screen === 'select') this.renderSelectOverlay();
       if (this.showMoveList) this.renderMoveListModal();
     });
 
@@ -188,6 +195,7 @@ export class FightGameApp {
   }
 
   private updateToolbarAndKeybar(): void {
+    if (this.paused) this.input.clearAll();
     const layoutMeta = CONTROL_LAYOUTS[this.input.getLayout()];
     this.layoutToggleBtn.textContent =
       layoutMeta.id === 'classic' ? '键位: 经典小键盘 6 键' : '键位: 笔记本双人 6 键';
@@ -235,7 +243,7 @@ export class FightGameApp {
       <div class="title-hero">
         <div class="title-sub">16-BIT PIXEL ANIME FIGHTER ENGINE</div>
         <h1 class="title-logo">星炎乱斗</h1>
-        <p class="title-tagline">经典 4 方向 + 6 动作键（3×2 矩阵）· 瞬步替身 · 援护召唤 · 三格气超必杀</p>
+        <p class="title-tagline">五段连打 · 换边追击 · 气弹派生 · 双超必杀</p>
       </div>
 
       <div class="mode-grid">
@@ -252,7 +260,7 @@ export class FightGameApp {
         <button class="mode-card" data-mode="training" type="button">
           <span class="mode-card-tag">FREE PRACTICE</span>
           <span class="mode-card-title">自由练习场</span>
-          <span class="mode-card-desc">无限气、自动回血与极速援护充能，随心测试连段与三格超必杀。</span>
+          <span class="mode-card-desc">满气开局，自动回气回血。打开出招表练习地面、空中和援护连段。</span>
         </button>
       </div>
 
@@ -297,12 +305,13 @@ export class FightGameApp {
   }
 
   private renderSelectOverlay(): void {
+    const layout = this.input.getLayout();
     const modeLabel =
       this.selectedMode === 'ai'
         ? '人机对战（1P vs AI）'
         : this.selectedMode === 'pvp'
           ? '本地双人（1P vs 2P）'
-          : '自由练习场（无限气）';
+          : '自由练习场（自动回气）';
 
     const renderFighterCards = (slot: 0 | 1) =>
       FIGHTER_ROSTER.map((f) => {
@@ -310,7 +319,7 @@ export class FightGameApp {
         const cls = selected ? (slot === 0 ? 'selected-p1' : 'selected-p2') : '';
         return `
           <button class="choice-card ${cls}" data-pick-fighter="${slot}:${f.id}" type="button">
-            <canvas class="portrait-canvas" width="64" height="64" data-portrait-fighter="${f.id}:${slot}"></canvas>
+            <canvas class="portrait-canvas" width="${SPRITE_W * RENDER_SCALE}" height="${SPRITE_H * RENDER_SCALE}" data-portrait-fighter="${f.id}:${slot}"></canvas>
             <div class="choice-meta">
               <div class="choice-name">${f.name} · ${f.title}</div>
               <div class="choice-sub">${f.archetype}</div>
@@ -350,7 +359,7 @@ export class FightGameApp {
               <span>主战：${getFighterById(this.p1FighterId).name} / 援护：${getAssistById(this.p1AssistId).name}</span>
             </div>
             <div class="fighter-choices">${renderFighterCards(0)}</div>
-            <div class="assist-section-label">选择援护角色（战斗中按 O / Y 召唤）</div>
+            <div class="assist-section-label">选择援护角色（战斗中按 ${controlKeys(layout, 0).assist} 召唤）</div>
             <div class="fighter-choices">${renderAssistCards(0)}</div>
           </section>
 
@@ -360,7 +369,7 @@ export class FightGameApp {
               <span>主战：${getFighterById(this.p2FighterId).name} / 援护：${getAssistById(this.p2AssistId).name}</span>
             </div>
             <div class="fighter-choices">${renderFighterCards(1)}</div>
-            <div class="assist-section-label">选择援护角色（战斗中按 小键盘6 / O 召唤）</div>
+            <div class="assist-section-label">选择援护角色（战斗中按 ${controlKeys(layout, 1).assist} 召唤）</div>
             <div class="fighter-choices">${renderAssistCards(1)}</div>
           </section>
         </div>
@@ -394,7 +403,9 @@ export class FightGameApp {
       const pctx = c.getContext('2d')!;
       pctx.imageSmoothingEnabled = false;
       pctx.clearRect(0, 0, c.width, c.height);
-      pctx.drawImage(frame, 0, 0);
+      pctx.scale(RENDER_SCALE, RENDER_SCALE);
+      pctx.translate(SPRITE_CENTER_X, SPRITE_FOOT_Y);
+      drawFighterSprite(pctx, frame);
     });
 
     this.selectOverlay.querySelectorAll<HTMLCanvasElement>('[data-portrait-assist]').forEach((c) => {
@@ -504,47 +515,81 @@ export class FightGameApp {
   }
 
   private renderMoveListModal(): void {
-    const layoutMeta = CONTROL_LAYOUTS[this.input.getLayout()];
-    const renderCol = (id: string, cls: string) => {
-      const f = getFighterById(id);
+    const layout = this.input.getLayout();
+    const renderCol = (slot: PlayerSlot) => {
+      const f = getFighterById(slot === 0 ? this.p1FighterId : this.p2FighterId);
+      const k = controlKeys(layout, slot);
+      const isLeft = this.screen === 'battle' && this.match
+        ? this.match.fighters[slot].x <= this.match.fighters[slot === 0 ? 1 : 0].x
+        : slot === 0;
+      const commands: [GuideMoveId, string][] = [
+        ['light1', `${k.attack} × 5`],
+        ['drive', `连段 前+${k.attack}`],
+        ['cross', `连段 后+${k.attack}`],
+        ['upAttack', `${k.up}+${k.attack}`],
+        ['downAttack', `${k.down}+${k.attack}`],
+        ['airAttack', `空中 ${k.attack}`],
+        ['airFollow', `空中 ${k.attack} × 2`],
+        ['airSpike', `空连 ${k.down}+${k.attack}`],
+        ['specialNeutral', k.special],
+        ['waveRise', `${k.special} › ${k.up}+${k.special}`],
+        ['waveSkim', `${k.special} › ${k.down}+${k.special}`],
+        ['waveRush', `${k.special} › 前+${k.special}`],
+        ['waveRetreat', `${k.special} › 后+${k.special}`],
+        ['specialForward', `前+${k.special}`],
+        ['specialBack', `后+${k.special}`],
+        ['specialUp', `${k.up}+${k.special}`],
+        ['specialDown', `${k.down}+${k.special}`],
+        ['specialMotion', `${k.down} › 前+${k.special}`],
+        ['airSpecial', `空中 ${k.special}`],
+        ['super1', k.superBtn],
+        ['superUp', `${k.up}+${k.superBtn}`],
+        ['superDown', `${k.down}+${k.superBtn}`],
+        ['burst', `${k.attack}+${k.jump}`],
+      ];
+      const chain = `${k.attack} › ${k.attack}`;
       return `
-        <div class="movelist-col ${cls}">
-          <h4>${f.name} · ${f.title}</h4>
-          ${f.moveListSummary
-            .map(
-              (m) => `
+        <div class="movelist-col ${f.theme}">
+          <h4>${slot + 1}P · ${f.name} <span>前 ${isLeft ? k.right : k.left}　后 ${isLeft ? k.left : k.right}</span></h4>
+          <div class="move-basics">${k.down} 格挡 · ${k.jump} 跳跃／二段跳 · ${k.dash} 瞬步／替身 · ${k.assist} 援护</div>
+          <div class="combo-routes">
+            <strong>换边</strong><span>${chain} › 前+${k.attack} › 后+${k.attack} › ${k.attack} × 3</span>
+            <strong>空连</strong><span>${chain} › ${k.up}+${k.attack} › ${k.jump} 追击 › ${k.attack} × 2 › ${k.down}+${k.attack}</span>
+            <strong>追波</strong><span>${k.special} › 前+${k.special} › ${k.up}+${k.attack} › ${k.jump} 追击</span>
+            <strong>一格</strong><span>${chain} › 前+${k.special} › ${k.superBtn}</span>
+            <strong>接力</strong><span>${chain}+${k.assist} › 援护命中 › 前+${k.special}</span>
+          </div>
+          ${commands.map(([id, input]) => {
+            const move = f.moves[id];
+            const cost = move.energyCost ? `<small>${move.energyCost / ENERGY_PER_BAR}格</small>` : '';
+            return `
               <div class="move-row">
-                <span class="move-input">${m.input}</span>
-                <span><strong>${m.name}</strong></span>
-                <span class="move-desc">${m.note}</span>
-              </div>
-            `
-            )
-            .join('')}
+                <span class="move-input">${input}</span>
+                <strong>${id === 'light1' ? '普攻五连' : move.displayName}${cost}</strong>
+                <span class="move-desc">${f.moveListSummary[id]}</span>
+              </div>`;
+          }).join('')}
         </div>
       `;
     };
 
     this.modalOverlay.classList.remove('hidden');
     this.modalOverlay.innerHTML = `
-      <div class="modal-card">
+      <div class="modal-card move-guide">
         <div class="modal-header">
-          <h3>完整 6 键出招表（BVN 战斗机制）</h3>
+          <h3>出招表与连段</h3>
           <button class="pixel-btn primary" id="close-movelist" type="button">关闭</button>
         </div>
 
-        <div style="font-size:12px;color:var(--text-dim);line-height:1.6;">
-          <strong>通用操作（以经典 1P 键位示意，当前布局：${layoutMeta.label}）：</strong><br />
-          <span class="kbd">A/D</span> 移动 · <span class="kbd">S</span> 原地格挡 ·
-          <span class="kbd">K</span> 跳跃/二段跳（<span class="kbd">W</span> 专用于方向派生不误跳） ·
-          <span class="kbd">L</span> 地面/空中瞬步（受击或防御中耐力 ≥ 55% 按 <span class="kbd">L</span> 可<strong>瞬步替身</strong>绕后脱身！） ·
-          <span class="kbd">O</span> 满辅助槽召唤援护角色 ·
-          <span class="kbd">F1</span> 切换判定框显示
+        <div class="move-basics">
+          <strong>＋ 同时按，› 依次按。</strong>前是朝向对手，换边后反过来。${layout === 'classic' ? 'N1 至 N6 指小键盘。' : ''}<br>
+          普攻前四段命中后可插入前攻、后攻各一次，松开方向继续普攻。发波先单按技能，松开后马上按方向＋技能补招。下接前不必搓斜向。<br>
+          上方援护独立三格：主动叫人扣两格，受击或格挡硬直中解围扣三格；使用后停回两秒。耐力 ≥ 55 可瞬步替身。下方三格气供超必杀和爆气使用。F1 显示判定框。
         </div>
 
         <div class="movelist-grid">
-          ${renderCol('yanwu', 'flame')}
-          ${renderCol('xingkai', 'star')}
+          ${renderCol(0)}
+          ${renderCol(1)}
         </div>
       </div>
     `;
@@ -602,10 +647,11 @@ export class FightGameApp {
           this.accumulator += dt;
           while (this.accumulator >= FIXED_DT) {
             this.accumulator -= FIXED_DT;
-            const p1Input = this.input.pollSlot(0);
+            const hitstop = this.match.hitstopFrames > 0;
+            const p1Input = this.input.pollSlot(0, hitstop);
             let p2Input: InputSnapshot;
             if (this.match.mode === 'pvp') {
-              p2Input = this.input.pollSlot(1);
+              p2Input = this.input.pollSlot(1, hitstop);
             } else {
               p2Input = this.ai.computeInput(this.match, 1);
             }
@@ -623,7 +669,7 @@ export class FightGameApp {
             }
           }
         }
-        this.renderer.renderMatch(this.ctx, this.match);
+        this.renderer.renderMatch(this.ctx, this.match, this.input.getLayout());
       } else {
         this.menuFrame += 1;
         this.renderer.renderMenuBackdrop(this.ctx, this.menuFrame);

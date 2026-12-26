@@ -39,7 +39,8 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
+  overflow-y: auto;
   padding: 10px 14px;
   gap: 8px;
 }
@@ -125,10 +126,10 @@ body {
 
 .stage-shell {
   position: relative;
-  width: 100%;
-  max-width: 1120px;
+  flex: none;
+  box-sizing: content-box;
+  width: min(100% - 6px, 1114px, max(480px, (100dvh - 128px) * 16 / 9));
   aspect-ratio: 16 / 9;
-  max-height: calc(100vh - 118px);
   background: #080a12;
   border: 3px solid var(--border-pixel);
   box-shadow:
@@ -140,7 +141,7 @@ body {
 
 #game-canvas {
   width: 100%;
-  height: 100%;
+  height: auto;
   display: block;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
@@ -152,7 +153,8 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
+  overflow-y: auto;
   padding: 20px;
   background: linear-gradient(180deg, rgba(8, 10, 20, 0.74) 0%, rgba(12, 16, 32, 0.9) 100%);
   z-index: 10;
@@ -448,9 +450,43 @@ body {
   font-size: 20px;
 }
 
+.move-guide {
+  max-width: 1000px;
+  max-height: 100%;
+  padding-top: 0;
+}
+
+.move-guide .modal-header {
+  position: sticky;
+  top: 0;
+  padding-top: 12px;
+  background: #10151f;
+}
+
+.move-basics,
+.combo-routes {
+  color: #c6ceea;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.combo-routes {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 10px;
+  margin: 8px 0;
+  padding: 7px 0;
+  border-block: 1px solid var(--border-pixel);
+}
+
+.combo-routes span {
+  font-family: var(--font-mono);
+  color: #ffe495;
+}
+
 .movelist-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -466,13 +502,19 @@ body {
   color: var(--accent-flame-hi);
 }
 
+.movelist-col h4 span {
+  float: right;
+  font-size: 12px;
+  color: var(--text-main);
+}
+
 .movelist-col.star h4 {
   color: var(--accent-star-hi);
 }
 
 .move-row {
   display: grid;
-  grid-template-columns: 112px 92px 1fr;
+  grid-template-columns: 82px 112px 1fr;
   align-items: center;
   gap: 8px;
   padding: 4px 0;
@@ -480,8 +522,9 @@ body {
   font-size: 12px;
 }
 
-.move-row strong {
-  white-space: nowrap;
+.move-row small {
+  margin-left: 4px;
+  color: var(--border-gold);
 }
 
 .move-row:last-child {
@@ -565,5 +608,25 @@ body {
   .select-columns,
   .movelist-grid {
     grid-template-columns: 1fr;
+  }
+
+  @media (max-width: 520px) {
+    .overlay-layer {
+      padding: 8px;
+    }
+
+    .move-guide {
+      padding-inline: 10px;
+    }
+
+    .move-row {
+      grid-template-columns: 82px 1fr;
+      gap: 2px 8px;
+    }
+
+    .move-desc {
+      grid-column: 2;
+      text-align: left;
+    }
   }
 }

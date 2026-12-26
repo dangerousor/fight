@@ -189,10 +189,13 @@ export function renderMartialArenaStage(
   }
 
   // Carved stone guardrail wall behind floor
+  const edge = Math.floor(Math.min(0, cam.x - LOGIC_WIDTH / (2 * cam.zoom))) - 2;
+  const farEdge = Math.ceil(Math.max(WORLD_WIDTH, cam.x + LOGIC_WIDTH / (2 * cam.zoom))) + 2;
+  const floorDepth = Math.ceil(cam.y + LOGIC_HEIGHT / (2 * cam.zoom) - GROUND_Y);
   ctx.fillStyle = '#273046';
-  ctx.fillRect(STAGE_LEFT - 40, GROUND_Y - 22, STAGE_RIGHT - STAGE_LEFT + 80, 22);
+  ctx.fillRect(edge, GROUND_Y - 22, farEdge - edge, 22);
   ctx.fillStyle = '#475569';
-  ctx.fillRect(STAGE_LEFT - 40, GROUND_Y - 24, STAGE_RIGHT - STAGE_LEFT + 80, 4);
+  ctx.fillRect(edge, GROUND_Y - 24, farEdge - edge, 4);
   for (let x = STAGE_LEFT - 32; x < STAGE_RIGHT + 32; x += 28) {
     ctx.fillStyle = '#181e2e';
     ctx.fillRect(x, GROUND_Y - 17, 16, 11);
@@ -200,11 +203,11 @@ export function renderMartialArenaStage(
 
   // Foreground stone arena slab floor
   ctx.fillStyle = '#64748b';
-  ctx.fillRect(STAGE_LEFT - 48, GROUND_Y, STAGE_RIGHT - STAGE_LEFT + 96, 6);
+  ctx.fillRect(edge, GROUND_Y, farEdge - edge, 6);
   ctx.fillStyle = '#475569';
-  ctx.fillRect(STAGE_LEFT - 48, GROUND_Y + 6, STAGE_RIGHT - STAGE_LEFT + 96, 18);
+  ctx.fillRect(edge, GROUND_Y + 6, farEdge - edge, 18);
   ctx.fillStyle = '#283247';
-  ctx.fillRect(STAGE_LEFT - 48, GROUND_Y + 24, STAGE_RIGHT - STAGE_LEFT + 96, 60);
+  ctx.fillRect(edge, GROUND_Y + 24, farEdge - edge, Math.max(60, floorDepth - 22));
 
   // Tile seams & center martial emblem line
   ctx.fillStyle = '#334155';

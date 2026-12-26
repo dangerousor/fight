@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
 import { XINGKAI_CONFIG } from '../../content/fighters/xingkai';
 import { YANWU_CONFIG } from '../../content/fighters/yanwu';
 import { createMatchState, stepMatch } from '../combat';
-import { CONTROL_LAYOUTS, createEmptyInput } from '../input';
-import { GROUND_Y, MAX_ASSIST_GAUGE, MAX_ENERGY, type InputSnapshot, type MatchState } from '../types';
+import { CONTROL_LAYOUTS, createEmptyInput, InputManager } from '../input';
+import { frameFighters } from '../renderer';
+import {
+  ASSIST_PER_BAR, GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, MAX_ASSIST_GAUGE, MAX_ENERGY, STAGE_LEFT, STAGE_RIGHT,
+  type InputSnapshot, type MatchState,
+} from '../types';
 
 function makeFightingState(p1Cfg = YANWU_CONFIG, p2Cfg = XINGKAI_CONFIG): MatchState {
   const state = createMatchState({
@@ -51,6 +55,82 @@ function advance(
 }
 
 describe('BVN 6-button fighting engine', () => {
+  it('frames both fighters at every step of a retreat, side switch and double jump, clear of the HUD', () => {
+    const state = makeFightingState();
+    const [p1, p2] = state.fighters;
+    let cam = frameFighters(state.fighters);
+    const check = () => {
+      cam = frameFighters(state.fighters, cam);
+      for (const f of state.fighters) {
+        const x = LOGIC_WIDTH / 2 + (f.x - cam.x) * cam.zoom;
+        const y = LOGIC_HEIGHT / 2 + (f.y - cam.y) * cam.zoom;
+        expect(x - 32 * cam.zoom).toBeGreaterThan(8);
+        expect(x + 32 * cam.zoom).toBeLessThan(LOGIC_WIDTH - 8);
+        expect(y - 58 * cam.zoom).toBeGreaterThan(55);
+        expect(y).toBeLessThan(226);
+      }
+    };
+    for (let i = 0; i < 110; i++) {
+      advance(state, 1, { left: true }, { right: true });
+      check();
+    }
+    expect([p1.x, p2.x]).toEqual([STAGE_LEFT, STAGE_RIGHT]);
+    const farZoom = cam.zoom;
+    p1.x = STAGE_RIGHT;
+    p2.x = STAGE_RIGHT - 55;
+    for (let i = 0; i < 85; i++) {
+      advance(state, 1, {}, { jumpPressed: i === 10 || i === 30 });
+      check();
+    }
+    expect(cam.zoom).toBeGreaterThan(farZoom * 2);
+    p1.x = STAGE_LEFT + 50;
+    p2.x = STAGE_LEFT;
+    check();
+  });
+
+  it('does not keep flying upward when a super suspends gravity during a jump', () => {
+    const state = makeFightingState();
+    advance(state, 3, { jumpPressed: true });
+    const height = state.fighters[0].y;
+    advance(state, 40, { superPressed: true });
+    expect(state.fighters[0].y).toBe(height);
+    advance(state, 100);
+    expect(state.fighters[0].grounded).toBe(true);
+  });
+
+  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name branches from the second hit into a launcher and an air chase', (config) => {
+    const state = makeFightingState(config);
+    const [p1, p2] = state.fighters;
+    p1.x = 400;
+    p2.x = 434;
+    advance(state, 10, { attackPressed: true });
+    advance(state, 12, { attackPressed: true });
+    advance(state, 13, { up: true, attackPressed: true });
+    expect(p1.currentMove?.id).toBe('upAttack');
+    expect(p2.state).toBe('hurt');
+    advance(state, 1, { jumpPressed: true });
+    expect(p1.state).toBe('jump');
+    advance(state, 11, { attackPressed: true });
+    expect(p1.currentMove?.id).toBe('airAttack');
+    expect(p1.comboCount).toBe(4);
+    advance(state, 14, { specialPressed: true });
+    expect(p1.currentMove?.id).toBe('airSpecial');
+    expect(p1.comboCount).toBeGreaterThanOrEqual(5);
+  });
+
+  it('does not grant hit-only branches on a guard or invulnerability', () => {
+    for (const block of [false, true]) {
+      const state = makeFightingState();
+      const [p1, p2] = state.fighters;
+      p2.x = p1.x + 34;
+      if (!block) p2.invulnFrames = 15;
+      advance(state, 10, { attackPressed: true }, { down: block });
+      advance(state, 1, { up: true, attackPressed: true });
+      expect(p1.currentMove?.id).toBe('light1');
+      expect(p1.comboCount).toBe(0);
+    }
+  });
+
   it('keeps W dedicated to directional moves while K handles jump and double jump', () => {
     const state = makeFightingState();
     const p1 = state.fighters[0];
@@ -77,7 +157,7 @@ describe('BVN 6-button fighting engine', () => {
     expect(f1.vy).toBeLessThan(0);
   });
 
-  it('executes 3-hit light combo cancel chain and increments combo counter', () => {
+  it('executes five consecutive normals and knocks down only on the finisher', () => {
     const state = makeFightingState();
     const [p1, p2] = state.fighters;
     p1.x = 400;
@@ -98,6 +178,90 @@ describe('BVN 6-button fighting engine', () => {
     advance(state, 18, { attack: true, attackPressed: true });
     expect(p1.comboCount).toBe(3);
     expect(p2.hp).toBeLessThan(startHp - 100);
+    expect(p2.state).toBe('hurt');
+    advance(state, 12, { attackPressed: true });
+    expect(p1.currentMove?.id).toBe('light4');
+    advance(state, 12, { attackPressed: true });
+    expect(p1.comboCount).toBe(5);
+    expect(p2.state).toBe('knockdown');
+  });
+
+  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name inserts a two-hit drive and side switch before an air combo', (config) => {
+    const state = makeFightingState(config);
+    const [p1, p2] = state.fighters;
+    p2.x = p1.x + 34;
+    const strike = (input: Partial<InputSnapshot> = {}) => {
+      advance(state, 1, { attackPressed: true, ...input });
+      for (let i = 0; i < 32 && (!p1.moveConnected || state.hitstopFrames ||
+          p1.stateFrame < (p1.currentMove?.cancelStart ?? 4)); i++) advance(state, 1);
+      return p1.currentMove?.id;
+    };
+    expect(strike()).toBe('light1');
+    expect(strike()).toBe('light2');
+    expect(strike({ right: true })).toBe('drive');
+    expect(p1.comboCount).toBe(4);
+    expect(strike({ left: true })).toBe('cross');
+    expect(p1.x).toBeGreaterThan(p2.x);
+    expect(strike({ up: true })).toBe('upAttack');
+    advance(state, 1, { jumpPressed: true });
+    expect(strike()).toBe('airAttack');
+    expect(strike()).toBe('airFollow');
+    expect(strike({ down: true })).toBe('airSpike');
+    expect(p1.comboCount).toBe(9);
+    expect(p2.state).toBe('knockdown');
+  });
+
+  it('resumes the correct normal after a mid-chain insertion instead of looping or restarting', () => {
+    const state = makeFightingState();
+    const [p1, p2] = state.fighters;
+    p2.x = p1.x + 34;
+    advance(state, 10, { attackPressed: true });
+    advance(state, 12, { attackPressed: true });
+    advance(state, 14, { attackPressed: true });
+    advance(state, 16, { right: true, attackPressed: true });
+    expect(p1.currentMove?.id).toBe('drive');
+    advance(state, 11, { right: true, attackPressed: true });
+    expect(p1.currentMove?.id).toBe('light4');
+    expect(p1.comboCount).toBe(6);
+  });
+
+  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name queues a directional wave without swallowing the opening shot', (config) => {
+    for (const swapped of [true, false]) {
+      for (const [route, direction] of [
+        ['waveRise', { up: true }], ['waveSkim', { down: true }],
+        ['waveRush', { right: !swapped, left: swapped }], ['waveRetreat', { left: !swapped, right: swapped }],
+      ] as const) {
+        const state = makeFightingState(config);
+        const [p1, p2] = state.fighters;
+        if (swapped) [p1.x, p2.x] = [p2.x, p1.x];
+        const start = p1.x;
+        advance(state, 3, { specialPressed: true });
+        advance(state, 18, { ...direction, specialPressed: true });
+        expect(p1.currentMove?.id).toBe(route);
+        expect(state.projectiles.some((p) => p.sourceMove === 1)).toBe(true);
+        const second = state.projectiles.filter((p) => p.sourceMove === 2);
+        if (route === 'waveRise') expect(second[0].vy).toBeLessThan(0);
+        if (route === 'waveSkim') expect(second[0].kind).toBe('groundWave');
+        if (route === 'waveRush') expect((p1.x - start) * p1.facing).toBeGreaterThan(60);
+        if (route === 'waveRetreat') {
+          expect(second).toHaveLength(2);
+          expect((p1.x - start) * p1.facing).toBeLessThan(0);
+        }
+      }
+    }
+  });
+
+  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name carries the rush into a launcher even at midrange', (config) => {
+    const state = makeFightingState(config);
+    const [p1, p2] = state.fighters;
+    p2.x = p1.x + 104;
+    advance(state, 11, { specialPressed: true });
+    advance(state, 1, { right: true, specialPressed: true });
+    for (let i = 0; i < 30 && (!p1.moveConnected || state.hitstopFrames || p1.stateFrame < 6); i++) advance(state, 1);
+    expect(p1.comboCount).toBe(2);
+    advance(state, 13, { up: true, attackPressed: true });
+    expect(p1.comboCount).toBe(3);
+    expect(p2.grounded).toBe(false);
   });
 
   it('reduces damage on S-block and breaks guard on S+J heavy guard-break attack', () => {
@@ -151,7 +315,8 @@ describe('BVN 6-button fighting engine', () => {
     p1.assistGauge = MAX_ASSIST_GAUGE;
 
     const events = advance(state, 2, { assist: true, assistPressed: true });
-    expect(p1.assistGauge).toBeLessThan(10);
+    expect(p1.assistGauge).toBe(ASSIST_PER_BAR);
+    expect(p1.energy).toBe(100);
     expect(state.assists.length).toBe(1);
     expect(events.some((e) => e.type === 'sfx' && e.sfx === 'assistCall')).toBe(true);
 
@@ -161,8 +326,182 @@ describe('BVN 6-button fighting engine', () => {
     expect(p2.hp).toBeLessThan(hpBefore);
   });
 
-  it('triggers 3-bar super3 with cut-in freeze and J+K burst liberation at full energy', () => {
-    // Test Yanwu 3-bar beam super (W + I)
+  it('delays recharge after spending two bars and keeps practice slower than repeated calls', () => {
+    for (const mode of ['pvp', 'training'] as const) {
+      const state = makeFightingState();
+      state.mode = mode;
+      const [p1, p2] = state.fighters;
+      p1.x = STAGE_LEFT;
+      p2.x = STAGE_RIGHT;
+      advance(state, 120, { assistPressed: true });
+      expect(p1.assistGauge).toBe(ASSIST_PER_BAR);
+      advance(state, mode === 'training' ? 180 : 480, { assistPressed: true });
+      expect(state.assists).toHaveLength(0);
+      expect(p1.assistGauge).toBeLessThan(2 * ASSIST_PER_BAR);
+      advance(state, 20);
+      expect(p1.assistGauge).toBe(2 * ASSIST_PER_BAR);
+      advance(state, 1, { assistPressed: true });
+      expect(p1.assistGauge).toBe(0);
+      expect(state.assists).toHaveLength(1);
+    }
+  });
+
+  it.each([false, true])('requires all three assist bars during hit or block stun (blocking=%s)', (blocking) => {
+    const state = makeFightingState();
+    const [p1, p2] = state.fighters;
+    p2.x = p1.x + 34;
+    p2.assistGauge = 2 * ASSIST_PER_BAR;
+    p2.assistDelay = 120;
+    advance(state, 9, { attackPressed: true }, { down: blocking });
+    expect(p2.assistGauge).toBe(2 * ASSIST_PER_BAR);
+    advance(state, 1, {}, { assistPressed: true });
+    expect(state.assists).toHaveLength(0);
+    expect(p2.assistGauge).toBe(2 * ASSIST_PER_BAR);
+    p2.assistGauge = MAX_ASSIST_GAUGE;
+    advance(state, 1, {}, { assistPressed: true });
+    expect(p2.assistGauge).toBe(0);
+    expect(state.assists).toHaveLength(1);
+  });
+
+  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name resolves forward, back and down-forward on either side', (config) => {
+    for (const swapped of [false, true]) {
+      const forward = { left: swapped, right: !swapped };
+      const back = { left: !swapped, right: swapped };
+      const start = () => {
+        const state = makeFightingState(config);
+        if (swapped) state.fighters[0].x = state.fighters[1].x + 100;
+        return state;
+      };
+      for (const diagonal of [true, false]) {
+        const state = start();
+        advance(state, 2, { down: true });
+        if (diagonal) advance(state, 2, { down: true, ...forward });
+        advance(state, 1, { ...forward, specialPressed: true });
+        expect(state.fighters[0].currentMove?.id).toBe('specialMotion');
+      }
+      const rolled = start();
+      advance(rolled, 1, { down: true });
+      advance(rolled, 1, { down: true, ...forward, specialPressed: true });
+      expect(rolled.fighters[0].currentMove?.id).toBe('specialMotion');
+      const expired = start();
+      advance(expired, 25, { down: true });
+      advance(expired, 1, { ...forward, specialPressed: true });
+      expect(expired.fighters[0].currentMove?.id).toBe('specialForward');
+      const retreat = start();
+      advance(retreat, 1, { ...back, specialPressed: true });
+      expect(retreat.fighters[0].currentMove?.id).toBe('specialBack');
+    }
+  });
+
+  it('does not let an old projectile confirm a new melee attack', () => {
+    const state = makeFightingState();
+    const [p1, p2] = state.fighters;
+    p2.x = p1.x + 175;
+    advance(state, 24, { specialPressed: true });
+    advance(state, 8, { attackPressed: true });
+    expect(p2.hp).toBeLessThan(p2.config.maxHp);
+    expect(p1.currentMove?.id).toBe('light1');
+    expect(p1.moveConnected).toBe(false);
+  });
+
+  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name can hand a two-hit string to either assist and take it back', (config) => {
+    for (const assist of [XUANFENG_ASSIST, PANYAN_ASSIST]) {
+      const state = makeFightingState(config);
+      const [p1, p2] = state.fighters;
+      p1.assistConfig = assist;
+      p2.x = p1.x + 34;
+      advance(state, 10, { attackPressed: true });
+      advance(state, 1, { attackPressed: true, assistPressed: true });
+      for (let i = 0; i < 40 && (!p1.assistLinkFrames || state.hitstopFrames); i++) advance(state, 1);
+      expect(p1.assistLinkFrames).toBeGreaterThan(0);
+      expect(p2.state).toBe('hurt');
+      expect(p2.stunFrames).toBeGreaterThan(0);
+      advance(state, 19, { right: true, specialPressed: true });
+      expect(p1.currentMove?.id).toBe('specialForward');
+      expect(p1.moveConnected).toBe(true);
+      expect(p1.comboCount).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('ends repeated starters at the wall without cutting off a single multihit skill', () => {
+    const state = makeFightingState(XINGKAI_CONFIG);
+    const [p1, p2] = state.fighters;
+    p1.x = STAGE_RIGHT - 34;
+    p2.x = STAGE_RIGHT;
+    advance(state, 31, { right: true, specialPressed: true });
+    expect(p1.comboCount).toBe(2);
+    advance(state, 12, { right: true, specialPressed: true });
+    expect(p2.state).toBe('knockdown');
+    expect(p1.comboCount).toBe(3);
+  });
+
+  it('keeps the last frame of hitstun in the same combo until the defender can act', () => {
+    const state = makeFightingState(XINGKAI_CONFIG);
+    const [p1, p2] = state.fighters;
+    p1.x = STAGE_RIGHT - 34;
+    p2.x = STAGE_RIGHT;
+    advance(state, 1, { down: true });
+    advance(state, 39, { right: true, specialPressed: true });
+    advance(state, 1, { down: true });
+    advance(state, 5, { right: true, specialPressed: true });
+    expect(p1.comboCount).toBe(4);
+    expect(p2.state).toBe('knockdown');
+  });
+
+  it('reserves meter for directional supers both on startup and during a cancel', () => {
+    for (const energy of [0, 100, 200, 299]) {
+      for (const direction of [{ up: true }, { down: true }]) {
+        const state = makeFightingState();
+        const [p1] = state.fighters;
+        p1.energy = energy;
+        advance(state, 1, { ...direction, superPressed: true });
+        expect(p1.currentMove).toBeNull();
+        expect(p1.energy).toBe(energy);
+        expect(state.banners[0]?.text).toContain('3 格');
+        advance(state, 8, { attackPressed: true });
+        advance(state, 1, { ...direction, superPressed: true });
+        expect(p1.currentMove?.id).toBe('light1');
+        expect(p1.energy).toBe(energy);
+        if (energy >= 100) {
+          advance(state, 1, { superPressed: true });
+          expect(p1.currentMove?.id).toBe('super1');
+          expect(p1.energy).toBe(energy - 100);
+        }
+      }
+    }
+  });
+
+  it('keeps both buffered super directions when players release the keys during hitstop', () => {
+    const keyboard = new EventTarget();
+    vi.stubGlobal('window', keyboard);
+    const input = new InputManager('compact');
+    input.attach();
+    try {
+      const state = makeFightingState();
+      state.hitstopFrames = 7;
+      const keys = (type: string) => {
+        for (const code of ['KeyW', 'KeyT', 'ArrowDown', 'KeyI']) {
+          keyboard.dispatchEvent(Object.assign(new Event(type), { code }));
+        }
+      };
+      keys('keydown');
+      for (let i = 0; i < 15; i++) {
+        if (i === 1) keys('keyup');
+        const freeze = state.hitstopFrames > 0;
+        stepMatch(state, [input.pollSlot(0, freeze), input.pollSlot(1, freeze)], (slot, key) => input.consumeBuffer(slot, key));
+      }
+      expect(state.banners).toHaveLength(2);
+      for (const f of state.fighters) {
+        expect(f.currentMove).toBeNull();
+        expect(f.energy).toBe(100);
+      }
+    } finally {
+      input.detach();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('charges, blinks behind the target and fires at close range without a guaranteed hit through guard', () => {
     const state = makeFightingState(YANWU_CONFIG, XINGKAI_CONFIG);
     const [p1, p2] = state.fighters;
     p1.x = 340;
@@ -171,16 +510,87 @@ describe('BVN 6-button fighting engine', () => {
 
     advance(state, 1, { up: true, superBtn: true, superPressed: true });
     expect(state.superCutIn.active).toBe(true);
-    expect(p1.currentMove?.id).toBe('super3');
+    expect(p1.currentMove?.id).toBe('superUp');
     expect(p1.energy).toBe(0);
-    expect(state.banners.some((b) => b.slot === 0 && b.text === '赤炎贯天波')).toBe(true);
+    expect(p1.x).toBe(340);
+    advance(state, 35);
+    expect(p1.x).toBeGreaterThan(p2.x);
+    expect(p1.facing).toBe(-1);
+    expect(p2.hp).toBe(p2.config.maxHp);
+    advance(state, 50);
+    expect(p1.comboCount).toBe(4);
+    expect(p2.x).toBeLessThan(480);
 
-    // Advance past super freeze + beam duration to confirm multi-hit beam lands
-    const hpBefore = p2.hp;
-    advance(state, 95);
-    expect(p2.hp).toBeLessThan(hpBefore - 120);
+    const blocked = makeFightingState();
+    blocked.fighters[0].energy = MAX_ENERGY;
+    blocked.fighters[1].x = blocked.fighters[0].x + 70;
+    advance(blocked, 70, { up: true, superPressed: true }, { down: true });
+    expect(blocked.fighters[0].comboCount).toBe(0);
+    expect(blocked.fighters[1].hp).toBe(blocked.fighters[1].config.maxHp - 24);
+  });
 
-    // Test Xingkai J + K Burst liberation
+  it('aims the falling core at the original location, allowing the defender to escape', () => {
+    for (const dodge of [true, false]) {
+      const state = makeFightingState();
+      const [p1, p2] = state.fighters;
+      p1.energy = MAX_ENERGY;
+      p2.x = p1.x + 120;
+      advance(state, 1, { down: true, superPressed: true });
+      expect(p1.currentMove?.id).toBe('superDown');
+      expect(p1.energy).toBe(0);
+      advance(state, 100, {}, { right: dodge });
+      if (dodge) expect(p2.hp).toBe(p2.config.maxHp);
+      else expect(p1.comboCount).toBeGreaterThan(1);
+    }
+  });
+
+  it('combines ten rapid fist hits and a final knockdown, not a stream of projectiles', () => {
+    const state = makeFightingState(XINGKAI_CONFIG);
+    const [p1, p2] = state.fighters;
+    p1.energy = MAX_ENERGY;
+    advance(state, 70, { up: true, superPressed: true });
+    expect(p1.energy).toBe(0);
+    expect(p1.comboCount).toBe(10);
+    expect(state.projectiles).toHaveLength(0);
+    advance(state, 10);
+    expect(p1.comboCount).toBe(11);
+    expect(p2.state).toBe('knockdown');
+  });
+
+  it('only carries the opponent on a confirmed grab and releases them on substitution', () => {
+    for (const route of ['miss', 'escape', 'slam']) {
+      const state = makeFightingState(XINGKAI_CONFIG);
+      const [p1, p2] = state.fighters;
+      if (route !== 'miss') p2.x = p1.x + 42;
+      p1.energy = MAX_ENERGY;
+      advance(state, 45, { down: true, superPressed: true });
+      expect(p1.energy).toBe(0);
+      if (route !== 'miss') {
+        expect(p1.y).toBeLessThan(GROUND_Y - 60);
+        expect(p2.y).toBeLessThan(GROUND_Y - 60);
+      }
+      advance(state, 70, {}, { dashPressed: route === 'escape' });
+      if (route === 'miss') expect(p2.hp).toBe(p2.config.maxHp);
+      if (route === 'escape') expect(p2.hp).toBe(p2.config.maxHp - 38);
+      if (route === 'slam') expect(p2.hp).toBeLessThan(p2.config.maxHp - 225);
+      expect(p1.grounded && p2.grounded).toBe(true);
+    }
+  });
+
+  it('cancels a charging core when the caster is interrupted', () => {
+    const state = makeFightingState();
+    const [p1, p2] = state.fighters;
+    p2.x = p1.x + 35;
+    p1.energy = MAX_ENERGY;
+    advance(state, 23, { down: true, superPressed: true });
+    advance(state, 11, {}, { down: true, attackPressed: true });
+    expect(p1.state).toBe('hurt');
+    expect(p1.currentMove).toBeNull();
+    advance(state, 85);
+    expect(p2.hp).toBe(p2.config.maxHp);
+  });
+
+  it('keeps J+K burst liberation separate from the directional supers', () => {
     const stateBurst = makeFightingState(XINGKAI_CONFIG, YANWU_CONFIG);
     const x1 = stateBurst.fighters[0];
     x1.energy = MAX_ENERGY;

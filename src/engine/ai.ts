@@ -1,7 +1,7 @@
+import { assistCost } from './combat';
 import { createEmptyInput } from './input';
 import {
   ENERGY_PER_BAR,
-  MAX_ASSIST_GAUGE,
   MAX_ENERGY,
   type AiDifficulty,
   type InputSnapshot,
@@ -67,7 +67,7 @@ export class AiController {
 
   computeInput(state: MatchState, slot: PlayerSlot): InputSnapshot {
     const snap = createEmptyInput();
-    if (state.phase !== 'fighting' || state.mode === 'training') {
+    if (state.phase !== 'fighting' || state.mode === 'training' || state.hitstopFrames || state.superCutIn.active) {
       return snap;
     }
 
@@ -78,6 +78,18 @@ export class AiController {
     const dx = opp.x - me.x;
     const absDx = Math.abs(dx);
     const dirToOpp = dx >= 0 ? 1 : -1;
+    const forward = dirToOpp > 0 ? 'right' : 'left';
+    const back = dirToOpp > 0 ? 'left' : 'right';
+    const useSuper = () => {
+      if (me.energy >= MAX_ENERGY) {
+        snap.up = me.config.theme === 'star'
+          ? absDx > 72 || !opp.grounded || this.rand() < 0.4
+          : !opp.grounded || absDx < 95 || this.rand() < 0.5;
+        snap.down = !snap.up;
+      }
+      snap.superBtn = snap.superPressed = true;
+      return snap;
+    };
 
     // 1) Emergency substitution when getting combo'd
     if (me.state === 'hurt' && me.stamina >= 55 && opp.comboCount >= 2) {
@@ -88,35 +100,65 @@ export class AiController {
       }
     }
 
-    // 2) Continue combo chain if already hitting!
-    if (me.state === 'attack' && me.currentMove && me.moveConnected) {
+    if ((me.state === 'hurt' || (me.state === 'block' && me.stunFrames > 0)) &&
+        me.assistGauge >= assistCost(me) && this.rand() < prof.assistChance * 0.04) {
+      snap.assist = snap.assistPressed = true;
+      return snap;
+    }
+
+    if (me.state === 'attack' && me.currentMove) {
       const m = me.currentMove;
-      if (
-        m.cancelStart !== undefined &&
-        m.cancelEnd !== undefined &&
-        me.stateFrame >= m.cancelStart &&
-        me.stateFrame <= m.cancelEnd
-      ) {
-        if (m.nextComboMove && this.rand() < prof.comboCancelChance) {
-          snap.attack = true;
-          snap.attackPressed = true;
-          return snap;
-        }
-        if (m.id === 'light3' && me.energy >= ENERGY_PER_BAR && this.rand() < prof.superChance) {
-          if (me.energy >= MAX_ENERGY && this.rand() < 0.65) {
-            snap.up = true;
-          }
-          snap.superBtn = true;
-          snap.superPressed = true;
-          return snap;
-        }
-        if (m.id === 'light2' && this.rand() < prof.comboCancelChance * 0.5) {
-          snap.down = true;
-          snap.special = true;
-          snap.specialPressed = true;
-          return snap;
-        }
+      if (m.superFreezeFrames) return snap;
+      if (m.id === 'specialNeutral' && me.stateFrame === m.projectiles?.[0].frame &&
+          this.rand() < prof.comboCancelChance) {
+        if (!opp.grounded) snap.up = true;
+        else if (absDx < 55) snap[back] = true;
+        else if (absDx < 158) snap[forward] = true;
+        else snap.down = true;
+        snap.special = snap.specialPressed = true;
+        return snap;
       }
+      if (me.assistLinkFrames && opp.state === 'hurt') {
+        snap[forward] = true;
+        snap.special = snap.specialPressed = true;
+        return snap;
+      }
+      if (!me.moveConnected || me.stateFrame < (m.cancelStart ?? 0) ||
+          me.stateFrame > (m.cancelEnd ?? m.totalFrames)) return snap;
+      if (m.id === 'upAttack' && !me.grounded && opp.state === 'hurt') {
+        snap.jump = snap.jumpPressed = true;
+      } else if (m.id === 'airAttack' || m.id === 'airFollow') {
+        if (this.rand() < prof.comboCancelChance) {
+          snap.attack = snap.attackPressed = true;
+          snap.down = m.id === 'airFollow';
+        } else {
+          snap.special = snap.specialPressed = true;
+        }
+      } else if ((m.nextComboMove || me.comboResume) && this.rand() < prof.comboCancelChance) {
+        if (m.id === 'light2' && state.assists.some((a) => a.ownerSlot === slot && !a.triggered)) return snap;
+        const route = this.rand();
+        if (m.id === 'light2' && route < 0.35) {
+          snap[route < 0.22 ? forward : 'down'] = true;
+          snap.special = snap.specialPressed = true;
+        } else {
+          snap.attack = snap.attackPressed = true;
+          snap.up = m.id === 'light2' && route < 0.68;
+          if (m.id === 'light3' && route < 0.5) snap[forward] = true;
+          if (m.id === 'light4' && route < 0.4) snap[back] = true;
+          if (m.id === 'light1' && me.assistGauge >= assistCost(me) && route < prof.assistChance) {
+            snap.assist = snap.assistPressed = true;
+          }
+        }
+      } else if (m.launcherCancelFrame && me.stateFrame >= m.launcherCancelFrame && this.rand() < prof.comboCancelChance) {
+        snap.up = snap.attack = snap.attackPressed = true;
+      } else if (!m.nextComboMove && me.energy >= ENERGY_PER_BAR && this.rand() < prof.superChance) {
+        return useSuper();
+      }
+      return snap;
+    }
+
+    if (!me.grounded && opp.state === 'hurt' && absDx < 56 && Math.abs(me.y - opp.y) < 35) {
+      snap.attack = snap.attackPressed = true;
       return snap;
     }
 
@@ -124,6 +166,12 @@ export class AiController {
     if (this.holdBlockFrames > 0) {
       this.holdBlockFrames -= 1;
       snap.down = true;
+      return snap;
+    }
+
+    if (me.state === 'block' && me.motion.downFrames && !me.stunFrames && absDx < 68) {
+      snap[forward] = true;
+      snap.special = snap.specialPressed = true;
       return snap;
     }
 
@@ -185,23 +233,18 @@ export class AiController {
     }
 
     // 4) Call assist if ready
-    if (me.assistGauge >= MAX_ASSIST_GAUGE && absDx < 220 && this.rand() < prof.assistChance) {
+    if (me.assistGauge >= assistCost(me) && absDx < 220 && this.rand() < prof.assistChance) {
       snap.assist = true;
       snap.assistPressed = true;
       return snap;
     }
 
     // 5) Super move when opponent is within effective range
-    if (me.grounded && me.energy >= MAX_ENERGY && absDx < 280 && this.rand() < prof.superChance * 0.45) {
-      snap.up = true;
-      snap.superBtn = true;
-      snap.superPressed = true;
-      return snap;
+    if (me.grounded && me.energy >= MAX_ENERGY && (me.config.theme === 'flame' || absDx < 265) && this.rand() < prof.superChance * 0.45) {
+      return useSuper();
     }
     if (me.grounded && me.energy >= ENERGY_PER_BAR && absDx < 230 && this.rand() < prof.superChance * 0.35) {
-      snap.superBtn = true;
-      snap.superPressed = true;
-      return snap;
+      return useSuper();
     }
 
     // 6) Close-range combat decisions
@@ -221,13 +264,18 @@ export class AiController {
         snap.attackPressed = true;
         return snap;
       }
+      if (r < prof.aggressiveness * 0.13 && me.grounded) {
+        // Start the same two-step down, forward + skill command as a player.
+        snap.down = true;
+        return snap;
+      }
       if (r < prof.aggressiveness * 0.62) {
         snap.attack = true;
         snap.attackPressed = true;
         return snap;
       }
       if (r < prof.aggressiveness * 0.85) {
-        snap.down = true;
+        snap[r < prof.aggressiveness * 0.72 ? back : 'down'] = true;
         snap.special = true;
         snap.specialPressed = true;
         return snap;
@@ -247,7 +295,7 @@ export class AiController {
         return snap;
       }
       if (r < 0.48) {
-        snap.up = true;
+        snap[absDx < 95 ? forward : 'up'] = true;
         snap.special = true;
         snap.specialPressed = true;
         return snap;

@@ -1,8 +1,12 @@
-import { SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
+import { drawFinisher, drawUltimateIntro } from '../content/finisherArt';
+import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
-import { getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
+import { assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
+import { CORE_IMPACT, spiralPose } from './finishers';
+import { controlKeys } from './input';
 import type { SpriteBank } from './spriteSheet';
 import {
+  ASSIST_PER_BAR,
   ENERGY_PER_BAR,
   GROUND_Y,
   LOGIC_HEIGHT,
@@ -11,6 +15,7 @@ import {
   MAX_ENERGY,
   MAX_STAMINA,
   WORLD_WIDTH,
+  type ControlLayoutId,
   type FighterRuntime,
   type MatchState,
   type ProjectileEntity,
@@ -21,16 +26,64 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+function behindFighters(v: VfxEntity): boolean {
+  // Keep the silhouette visible through impact freezes and ground eruptions.
+  return v.kind === 'dashAfterimage' || v.kind === 'groundCrack' || v.kind === 'dust' ||
+    v.kind === 'flamePillar' || v.kind === 'explosion';
+}
+
+function overlayRow(state: MatchState, cam: StageCamera, left: number, width: number, rows: number[]): number {
+  return rows.find((y) => !state.fighters.some((f) => {
+    const x = LOGIC_WIDTH / 2 + (f.x - cam.x) * cam.zoom;
+    const feet = LOGIC_HEIGHT / 2 + (f.y - cam.y) * cam.zoom;
+    return x + 21 * cam.zoom > left && x - 21 * cam.zoom < left + width &&
+      feet > y - 20 && feet - 55 * cam.zoom < y + 14;
+  })) ?? rows[0];
+}
+
+export function frameFighters(fighters: MatchState['fighters'], previous?: StageCamera): StageCamera {
+  const [a, b] = fighters;
+  // Enclose hair, extended limbs and feet, not just the two collision boxes.
+  const left = Math.min(a.x, b.x) - 36;
+  const right = Math.max(a.x, b.x) + 36;
+  const headroom = (f: FighterRuntime) =>
+    f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT ? 121 : 62;
+  const top = Math.min(a.y - headroom(a), b.y - headroom(b));
+  const bottom = Math.max(a.y, b.y) + 4;
+  const cx = LOGIC_WIDTH / 2;
+  const cy = LOGIC_HEIGHT / 2;
+  // Leave room for the fixed HUD and the strongest impact shake.
+  const inset = 14;
+  const safeTop = 64;
+  const safeBottom = LOGIC_HEIGHT - 50;
+  const fit = Math.min((LOGIC_WIDTH - inset * 2) / (right - left), (safeBottom - safeTop) / (bottom - top));
+  const targetZoom = Math.min(1.48, fit * 0.94);
+  // Ease inside the safe area, but never let interpolation strand a player offscreen.
+  const zoom = previous ? Math.min(fit, previous.zoom + (targetZoom - previous.zoom) * 0.14) : targetZoom;
+  const halfWorld = Math.min(WORLD_WIDTH / 2, cx / zoom);
+  const targetX = clamp((left + right) / 2, halfWorld, WORLD_WIDTH - halfWorld);
+  const feet = Math.max(a.y, b.y);
+  const targetY = feet - (78 - Math.min(51, (GROUND_Y - feet) * zoom * 0.5)) / zoom;
+  const x = previous ? previous.x + (targetX - previous.x) * 0.18 : targetX;
+  const y = previous ? previous.y + (targetY - previous.y) * 0.18 : targetY;
+  return {
+    x: clamp(x, right - (cx - inset) / zoom, left + (cx - inset) / zoom),
+    y: clamp(y, bottom - (safeBottom - cy) / zoom, top + (cy - safeTop) / zoom),
+    zoom,
+  };
+}
+
 export class PixelRenderer {
   private sprites: SpriteBank;
-  private cam: StageCamera = { x: WORLD_WIDTH * 0.5, y: 150, zoom: 1.05 };
+  private cam?: StageCamera;
+  private reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(sprites: SpriteBank) {
     this.sprites = sprites;
   }
 
   resetCamera(): void {
-    this.cam = { x: WORLD_WIDTH * 0.5, y: 150, zoom: 1.05 };
+    this.cam = undefined;
   }
 
   renderMenuBackdrop(ctx: CanvasRenderingContext2D, frameCount: number): void {
@@ -43,14 +96,13 @@ export class PixelRenderer {
     renderMartialArenaStage(ctx, demoCam, frameCount, null);
   }
 
-  renderMatch(ctx: CanvasRenderingContext2D, state: MatchState): void {
+  renderMatch(ctx: CanvasRenderingContext2D, state: MatchState, layout: ControlLayoutId = 'classic'): void {
     ctx.imageSmoothingEnabled = false;
-    this.updateCamera(state);
+    this.cam = frameFighters(state.fighters, state.phase === 'intro' ? undefined : this.cam);
 
-    const shakeX =
-      state.shakeFrames > 0 ? Math.round((Math.sin(state.frameCount * 1.9) * state.shakeIntensity)) : 0;
-    const shakeY =
-      state.shakeFrames > 0 ? Math.round((Math.cos(state.frameCount * 2.3) * state.shakeIntensity * 0.7)) : 0;
+    const shake = !this.reducedMotion && state.shakeFrames > 0 ? state.shakeIntensity : 0;
+    const shakeX = Math.round(Math.sin(state.frameCount * 1.9) * shake);
+    const shakeY = Math.round(Math.cos(state.frameCount * 2.3) * shake * 0.7);
 
     const camWithShake: StageCamera = {
       x: this.cam.x + shakeX,
@@ -58,19 +110,16 @@ export class PixelRenderer {
       zoom: this.cam.zoom,
     };
 
-    // Determine dramatic background theme during supers
-    let superTheme: 'flame' | 'star' | null = state.superCutIn.active ? state.superCutIn.theme : null;
-    if (!superTheme) {
-      for (const f of state.fighters) {
-        if (f.state === 'attack' && f.currentMove?.id === 'super3') {
-          superTheme = f.config.theme;
-          break;
-        }
-      }
-    }
+    const superTheme = state.superCutIn.active
+      ? state.superCutIn.theme
+      : state.fighters.find((f) => f.currentMove?.ultimate)?.config.theme ?? null;
 
     // 1) Parallax stage
     renderMartialArenaStage(ctx, camWithShake, state.frameCount, superTheme);
+    if (superTheme) {
+      ctx.fillStyle = 'rgba(6,8,26,0.38)';
+      ctx.fillRect(0, 0, LOGIC_WIDTH, LOGIC_HEIGHT);
+    }
 
     // 2) World-space entities
     ctx.save();
@@ -80,9 +129,13 @@ export class PixelRenderer {
 
     // Back VFX (afterimages, ground cracks)
     for (const v of state.vfx) {
-      if (v.kind === 'dashAfterimage' || v.kind === 'groundCrack' || v.kind === 'dust') {
+      if (behindFighters(v)) {
         this.drawVfx(ctx, v, state);
       }
+    }
+
+    for (const f of state.fighters) {
+      drawFinisher(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion);
     }
 
     // Assists
@@ -104,18 +157,19 @@ export class PixelRenderer {
         ? [state.fighters[1], state.fighters[0]]
         : [state.fighters[0], state.fighters[1]];
 
+    const spin = spiralPose(state.fighters[0]) ?? spiralPose(state.fighters[1]);
     for (const f of drawOrder) {
-      this.drawFighter(ctx, f, state.frameCount);
+      this.drawFighter(ctx, f, state.frameCount, spin?.angle ?? 0);
     }
 
-    // Projectiles (beams, comets, star orbs, wind blades)
+    // Projectiles
     for (const p of state.projectiles) {
       this.drawProjectile(ctx, p, state.frameCount);
     }
 
-    // Front VFX (hit sparks, punch flurries, flame pillars, charge vortex)
+    // Front VFX (hit sparks, punch flurries, charge vortex)
     for (const v of state.vfx) {
-      if (v.kind !== 'dashAfterimage' && v.kind !== 'groundCrack' && v.kind !== 'dust') {
+      if (!behindFighters(v)) {
         this.drawVfx(ctx, v, state);
       }
     }
@@ -133,29 +187,13 @@ export class PixelRenderer {
     }
 
     // 4) BVN Classic HUD, shout banners, combos & round announcements
-    this.drawHud(ctx, state);
-    this.drawCombos(ctx, state);
-    this.drawShoutBanners(ctx, state);
+    this.drawHud(ctx, state, layout);
+    this.drawCombos(ctx, state, camWithShake);
+    if (!state.superCutIn.active) this.drawShoutBanners(ctx, state, camWithShake);
     this.drawPhaseAnnouncements(ctx, state);
   }
 
-  private updateCamera(state: MatchState): void {
-    const [p1, p2] = state.fighters;
-    const midX = (p1.x + p2.x) * 0.5;
-    const minY = Math.min(p1.y, p2.y);
-    const dist = Math.abs(p2.x - p1.x);
-
-    const targetZoom = clamp(1.18 - (dist - 140) * 0.001, 0.78, 1.18);
-    const halfViewW = (LOGIC_WIDTH * 0.5) / targetZoom;
-    const targetX = clamp(midX, halfViewW + 10, WORLD_WIDTH - halfViewW - 10);
-    const targetY = clamp(150 - Math.max(0, GROUND_Y - minY - 40) * 0.35, 118, 152);
-
-    this.cam.x += (targetX - this.cam.x) * 0.16;
-    this.cam.y += (targetY - this.cam.y) * 0.16;
-    this.cam.zoom += (targetZoom - this.cam.zoom) * 0.14;
-  }
-
-  private drawFighter(ctx: CanvasRenderingContext2D, f: FighterRuntime, frameCount: number): void {
+  private drawFighter(ctx: CanvasRenderingContext2D, f: FighterRuntime, frameCount: number, rotation: number): void {
     // Ground shadow scales with altitude
     const airHeight = Math.max(0, GROUND_Y - f.y);
     const shadowScale = clamp(1 - airHeight / 170, 0.35, 1);
@@ -178,6 +216,11 @@ export class PixelRenderer {
 
     ctx.save();
     ctx.translate(Math.round(f.x), Math.round(f.y));
+    if (rotation) {
+      ctx.translate(0, -24);
+      ctx.rotate(rotation);
+      ctx.translate(0, 24);
+    }
     ctx.scale(f.facing, 1);
 
     // Invulnerability flicker on wakeup
@@ -189,7 +232,7 @@ export class PixelRenderer {
     if (f.state === 'hurt' && f.stateFrame <= 2) {
       ctx.filter = 'brightness(2.4)';
     }
-    ctx.drawImage(sprite, -SPRITE_CENTER_X, -SPRITE_FOOT_Y);
+    drawFighterSprite(ctx, sprite);
     ctx.filter = 'none';
     ctx.restore();
 
@@ -312,45 +355,22 @@ export class PixelRenderer {
       ctx.beginPath();
       ctx.arc(Math.round(p.x), Math.round(p.y), Math.round(outerH * 0.34), 0, Math.PI * 2);
       ctx.fill();
-    } else if (p.kind === 'comet') {
-      // Giant spinning azure-white comet sphere + long starry tail!
-      const cx = Math.round(p.x);
-      const cy = Math.round(p.y);
-      const r = Math.round(p.width * 0.48);
-
-      // Blazing comet tail
-      for (let t = 1; t <= 6; t++) {
-        ctx.globalAlpha = 0.58 - t * 0.08;
-        ctx.fillStyle = t % 2 === 0 ? p.colorSecondary : p.colorPrimary;
-        const tx = cx - p.facing * t * 14;
-        const tr = Math.max(4, r - t * 4);
-        ctx.beginPath();
-        ctx.arc(tx, cy + Math.sin(frameCount * 0.5 + t) * 3, tr, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Outer star aura
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = p.colorPrimary;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
-      ctx.fill();
-
-      // White-hot core
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.round(r * 0.62), 0, Math.PI * 2);
-      ctx.fill();
-
-      // Orbiting 4-point pixel stars
+    } else if (p.kind === 'starOrb' && !p.vx && !p.vy) {
+      ctx.translate(p.x, p.y);
+      ctx.rotate(frameCount * 0.045);
+      ctx.strokeStyle = p.colorPrimary;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(-10, -10, 20, 20);
       for (let i = 0; i < 4; i++) {
-        const ang = frameCount * 0.28 + (i * Math.PI) / 2;
-        const sx = Math.round(cx + Math.cos(ang) * (r + 5));
-        const sy = Math.round(cy + Math.sin(ang) * (r + 5));
+        ctx.rotate(Math.PI / 2);
+        ctx.fillStyle = p.colorPrimary;
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.lineTo(5, 0);
+        ctx.lineTo(-5, 0);
+        ctx.fill();
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(sx - 4, sy, 9, 2);
-        ctx.fillRect(sx, sy - 4, 2, 9);
+        ctx.fillRect(-1, -9, 2, 9);
       }
     } else if (p.kind === 'starOrb') {
       const cx = Math.round(p.x);
@@ -367,6 +387,19 @@ export class PixelRenderer {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(cx - 6, cy - 1, 12, 2);
       ctx.fillRect(cx - 1, cy - 6, 2, 12);
+    } else if (p.kind === 'groundWave') {
+      ctx.translate(p.x, p.y);
+      ctx.scale(p.facing, 1);
+      ctx.fillStyle = p.colorPrimary;
+      ctx.beginPath();
+      ctx.moveTo(-28, 8);
+      ctx.quadraticCurveTo(-5, 5, 7, -11);
+      ctx.lineTo(16, 6);
+      ctx.lineTo(10, 8);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-14, 5, 27, 2);
+      ctx.fillRect(5, -4, 3, 9);
     } else if (p.kind === 'windBlade') {
       const cx = Math.round(p.x);
       const cy = Math.round(p.y);
@@ -414,9 +447,8 @@ export class PixelRenderer {
     ctx.save();
     switch (v.kind) {
       case 'dashAfterimage': {
-        if (!v.fighterId || !v.anim) break;
-        const owner = state.fighters.find((f) => f.config.id === v.fighterId);
-        if (!owner) break;
+        if (this.reducedMotion || v.fighterSlot === undefined || !v.anim) break;
+        const owner = state.fighters[v.fighterSlot];
         const sprite = this.sprites.getFighterFrame(
           owner.config,
           v.anim,
@@ -427,7 +459,7 @@ export class PixelRenderer {
         ctx.globalAlpha = alpha * 0.48;
         ctx.translate(cx, cy);
         ctx.scale(v.facing, 1);
-        ctx.drawImage(sprite, -SPRITE_CENTER_X, -SPRITE_FOOT_Y);
+        drawFighterSprite(ctx, sprite);
         break;
       }
       case 'dashRing': {
@@ -505,17 +537,20 @@ export class PixelRenderer {
         const baseW = Math.round((22 + t * 14) * v.scale);
         const h = Math.round((44 + t * 24) * v.scale);
         const baseY = cy + 24;
-        // Layered tapering pixel flame spire + rising embers
-        for (let seg = 0; seg < 4; seg++) {
-          const sw = Math.max(4, Math.round(baseW * (1 - seg * 0.22)));
-          const sh = Math.ceil(h / 4);
-          const sy = baseY - (seg + 1) * sh;
-          const sway = Math.round(Math.sin(v.frame * 0.6 + seg) * 2);
-          ctx.fillStyle = v.color;
-          ctx.fillRect(cx - Math.round(sw / 2) + sway, sy, sw, sh + 1);
-          const iw = Math.max(2, Math.round(sw * 0.52));
-          ctx.fillStyle = v.secondaryColor;
-          ctx.fillRect(cx - Math.round(iw / 2) + sway, sy + 1, iw, sh);
+        for (let layer = 0; layer < 3; layer++) {
+          const w = baseW * (1 - layer * 0.3);
+          const height = h * (1 - layer * 0.21);
+          const sway = Math.sin(v.frame * 0.64 + layer) * 4;
+          ctx.fillStyle = layer === 0 ? v.color : layer === 1 ? v.secondaryColor : '#fffce0';
+          ctx.beginPath();
+          ctx.moveTo(cx - w * 0.45, baseY);
+          ctx.lineTo(cx - w * 0.58, baseY - height * 0.68);
+          ctx.lineTo(cx - w * 0.2, baseY - height * 0.36);
+          ctx.lineTo(cx + sway, baseY - height);
+          ctx.lineTo(cx + w * 0.18, baseY - height * 0.57);
+          ctx.lineTo(cx + w * 0.65, baseY - height * 0.82);
+          ctx.lineTo(cx + w * 0.36, baseY);
+          ctx.fill();
         }
         for (let e = 0; e < 4; e++) {
           const ex = cx + Math.round(Math.sin(v.frame * 0.5 + e * 2.1) * baseW * 0.65);
@@ -598,6 +633,10 @@ export class PixelRenderer {
     const cut = state.superCutIn;
     const progress = 1 - cut.framesLeft / Math.max(1, cut.maxFrames);
     const fighter = state.fighters[cut.slot];
+    if (fighter.currentMove?.ultimate) {
+      drawUltimateIntro(ctx, cut, fighter, this.reducedMotion);
+      return;
+    }
     const sprite = this.sprites.getFighterFrame(
       fighter.config,
       fighter.anim,
@@ -629,12 +668,12 @@ export class PixelRenderer {
     }
 
     // Zoomed-in crisp pixel fighter portrait sliding in!
-    const slide = Math.min(1, progress * 3.5);
+    const slide = this.reducedMotion ? 1 : Math.min(1, progress * 3.5);
     const px = cut.slot === 0 ? Math.round(-20 + slide * 74) : Math.round(LOGIC_WIDTH - 46 - slide * 74);
     ctx.save();
     ctx.translate(px, bandY + 68);
     ctx.scale(cut.slot === 0 ? 2.1 : -2.1, 2.1);
-    ctx.drawImage(sprite, -SPRITE_CENTER_X, -SPRITE_FOOT_Y);
+    drawFighterSprite(ctx, sprite);
     ctx.restore();
 
     // Bold move name banner
@@ -651,7 +690,7 @@ export class PixelRenderer {
     ctx.restore();
   }
 
-  private drawHud(ctx: CanvasRenderingContext2D, state: MatchState): void {
+  private drawHud(ctx: CanvasRenderingContext2D, state: MatchState, layout: ControlLayoutId): void {
     const [p1, p2] = state.fighters;
     const barW = 164;
     const barH = 12;
@@ -672,12 +711,12 @@ export class PixelRenderer {
     ctx.fillText(state.mode === 'training' ? '∞' : String(secs).padStart(2, '0'), LOGIC_WIDTH * 0.5, 25);
 
     // 2) Draw symmetric P1 (left) and P2 (right) top HUD bars
-    this.drawPlayerTopHud(ctx, p1, 14, topY, barW, barH, state.wins[0], 'left', state.frameCount);
-    this.drawPlayerTopHud(ctx, p2, LOGIC_WIDTH - 14 - barW, topY, barW, barH, state.wins[1], 'right', state.frameCount);
+    this.drawPlayerTopHud(ctx, p1, 14, topY, barW, barH, state.wins[0], 'left');
+    this.drawPlayerTopHud(ctx, p2, LOGIC_WIDTH - 14 - barW, topY, barW, barH, state.wins[1], 'right');
 
     // 3) Bottom 3-bar Energy Meter + Burst countdown
-    this.drawEnergyBar(ctx, p1, 14, LOGIC_HEIGHT - 22, 'left', state.frameCount);
-    this.drawEnergyBar(ctx, p2, LOGIC_WIDTH - 14 - 142, LOGIC_HEIGHT - 22, 'right', state.frameCount);
+    this.drawEnergyBar(ctx, p1, 14, LOGIC_HEIGHT - 22, 'left', state.frameCount, layout);
+    this.drawEnergyBar(ctx, p2, LOGIC_WIDTH - 14 - 142, LOGIC_HEIGHT - 22, 'right', state.frameCount, layout);
     ctx.restore();
   }
 
@@ -689,8 +728,7 @@ export class PixelRenderer {
     barW: number,
     barH: number,
     wins: number,
-    side: 'left' | 'right',
-    frameCount: number
+    side: 'left' | 'right'
   ): void {
     const hpRatio = clamp(f.hp / f.config.maxHp, 0, 1);
     const delayRatio = clamp(f.displayHp / f.config.maxHp, 0, 1);
@@ -753,26 +791,30 @@ export class PixelRenderer {
     ctx.fillStyle = f.stamina >= 55 ? '#34d399' : '#64748b';
     ctx.fillRect(stamX, stamY, Math.round(stamW * (f.stamina / MAX_STAMINA)), 4);
 
-    // Assist Gauge bar right beside stamina (flashes when ready to press O / 6!)
-    const asstW = 68;
+    const asstW = 73;
     const asstX = side === 'left' ? stamX + stamW + 8 : stamX - asstW - 8;
-    const assistReady = f.assistGauge >= MAX_ASSIST_GAUGE;
-    ctx.fillStyle = '#0c1020';
-    ctx.fillRect(asstX - 1, stamY - 1, asstW + 2, 6);
-    ctx.fillStyle = assistReady
-      ? frameCount % 16 < 8
-        ? '#fef08a'
-        : f.assistConfig.colorPrimary
-      : '#3b82f6';
-    ctx.fillRect(asstX, stamY, Math.round(asstW * (f.assistGauge / MAX_ASSIST_GAUGE)), 4);
+    const cost = assistCost(f);
+    const assistReady = f.assistGauge >= cost;
+    const bars = Math.floor(f.assistGauge / ASSIST_PER_BAR);
+    for (let i = 0; i < MAX_ASSIST_GAUGE / ASSIST_PER_BAR; i++) {
+      const pos = asstX + (side === 'left' ? i : 2 - i) * 25;
+      const filled = Math.round(23 * clamp(f.assistGauge / ASSIST_PER_BAR - i, 0, 1));
+      ctx.fillStyle = '#0c1020';
+      ctx.fillRect(pos - 1, stamY - 1, 25, 7);
+      ctx.fillStyle = '#34405c';
+      ctx.fillRect(pos, stamY, 23, 5);
+      ctx.fillStyle = i < bars ? f.assistConfig.colorPrimary : '#99a9cc';
+      ctx.fillRect(side === 'left' ? pos : pos + 23 - filled, stamY, filled, 5);
+    }
 
     ctx.font = 'bold 8px monospace';
     ctx.textAlign = side === 'left' ? 'left' : 'right';
     ctx.fillStyle = assistReady ? '#fde047' : '#cbd5e1';
     ctx.fillText(
-      assistReady ? `援护 READY [${f.assistConfig.name}]` : `援护 ${f.assistConfig.name}`,
+      `${f.assistConfig.name} ${bars}/3 · ${cost === MAX_ASSIST_GAUGE ? '解围' : '援护'}${cost / ASSIST_PER_BAR}`,
       side === 'left' ? asstX : asstX + asstW,
-      stamY + 14
+      stamY + 14,
+      asstW
     );
   }
 
@@ -782,7 +824,8 @@ export class PixelRenderer {
     x: number,
     y: number,
     side: 'left' | 'right',
-    frameCount: number
+    frameCount: number,
+    layout: ControlLayoutId
   ): void {
     const segW = 44;
     const segGap = 4;
@@ -831,21 +874,22 @@ export class PixelRenderer {
     ctx.font = 'bold 8px monospace';
     ctx.textAlign = side === 'left' ? 'left' : 'right';
     ctx.fillStyle = barsFull >= 3 ? '#fef08a' : barsFull >= 1 ? '#e2e8f0' : '#94a3b8';
-    const label =
-      f.burstFrames > 0
-        ? 'BURST ACTIVE!'
-        : barsFull >= 3
-          ? 'MAX! W+I 超必杀 / J+K 爆气'
-          : `QI ${barsFull}/3`;
-    ctx.fillText(label, side === 'left' ? x : x + totalW, y - (f.burstFrames > 0 ? 12 : 4));
+    let label = `气 ${barsFull}/3`;
+    if (f.burstFrames > 0) {
+      label = '爆气中';
+    } else if (f.energy >= MAX_ENERGY) {
+      const k = controlKeys(layout, f.slot);
+      label = `${k.up}/${k.down}+${k.superBtn} 超必杀 · ${k.attack}+${k.jump} 爆气`;
+    }
+    ctx.fillText(label, side === 'left' ? x : x + totalW, y - (f.burstFrames > 0 ? 12 : 4), totalW);
   }
 
-  private drawCombos(ctx: CanvasRenderingContext2D, state: MatchState): void {
+  private drawCombos(ctx: CanvasRenderingContext2D, state: MatchState, cam: StageCamera): void {
     for (const f of state.fighters) {
       if (f.comboCount < 2) continue;
       const isLeft = f.slot === 0;
       const x = isLeft ? 20 : LOGIC_WIDTH - 20;
-      const y = 92;
+      const y = overlayRow(state, cam, isLeft ? x : x - 95, 95, [89, 169]);
 
       ctx.save();
       ctx.textAlign = isLeft ? 'left' : 'right';
@@ -862,18 +906,18 @@ export class PixelRenderer {
     }
   }
 
-  private drawShoutBanners(ctx: CanvasRenderingContext2D, state: MatchState): void {
+  private drawShoutBanners(ctx: CanvasRenderingContext2D, state: MatchState, cam: StageCamera): void {
     for (const b of state.banners) {
       const alpha = Math.min(1, b.framesLeft / 14);
       const isLeft = b.slot === 0;
       const x = isLeft ? 16 : LOGIC_WIDTH - 16;
-      const y = LOGIC_HEIGHT - 54;
 
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.font = 'bold 11px "PingFang SC", sans-serif';
       const tw = Math.max(ctx.measureText(b.text).width, b.subText ? ctx.measureText(b.subText).width * 0.8 : 0) + 16;
       const bx = isLeft ? x : x - tw;
+      const y = overlayRow(state, cam, bx, tw, [212, 128]);
 
       ctx.fillStyle = 'rgba(10, 14, 28, 0.84)';
       ctx.fillRect(bx, y - 13, tw, b.subText ? 26 : 18);
