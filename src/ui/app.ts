@@ -1,0 +1,641 @@
+import { ASSIST_ROSTER, getAssistById } from '../content/assists';
+import { FIGHTER_ROSTER, getFighterById } from '../content/fighters';
+import { AiController } from '../engine/ai';
+import { createMatchState, stepMatch } from '../engine/combat';
+import { CONTROL_LAYOUTS, InputManager } from '../engine/input';
+import { PixelRenderer } from '../engine/renderer';
+import { SoundEngine } from '../engine/sound';
+import { SpriteBank } from '../engine/spriteSheet';
+import {
+  FIXED_DT,
+  LOGIC_HEIGHT,
+  LOGIC_WIDTH,
+  type AiDifficulty,
+  type CombatEvent,
+  type ControlLayoutId,
+  type GameMode,
+  type InputSnapshot,
+  type MatchState,
+} from '../engine/types';
+
+type ScreenKind = 'title' | 'select' | 'battle';
+
+export class FightGameApp {
+  private root: HTMLElement;
+  private canvas!: HTMLCanvasElement;
+  private ctx!: CanvasRenderingContext2D;
+
+  private titleOverlay!: HTMLElement;
+  private selectOverlay!: HTMLElement;
+  private modalOverlay!: HTMLElement;
+  private resultOverlay!: HTMLElement;
+  private keyGuideBar!: HTMLElement;
+  private layoutToggleBtn!: HTMLButtonElement;
+  private soundToggleBtn!: HTMLButtonElement;
+  private pauseBtn!: HTMLButtonElement;
+  private movelistBtn!: HTMLButtonElement;
+  private homeBtn!: HTMLButtonElement;
+
+  private sprites = new SpriteBank();
+  private renderer: PixelRenderer;
+  private input = new InputManager('classic');
+  private sound = new SoundEngine();
+  private ai = new AiController();
+
+  private screen: ScreenKind = 'title';
+  private selectedMode: GameMode = 'ai';
+  private aiDifficulty: AiDifficulty = 'normal';
+  private p1FighterId = FIGHTER_ROSTER[0].id;
+  private p2FighterId = FIGHTER_ROSTER[1].id;
+  private p1AssistId = ASSIST_ROSTER[0].id;
+  private p2AssistId = ASSIST_ROSTER[1].id;
+
+  private match: MatchState | null = null;
+  private paused = false;
+  private showMoveList = false;
+  private resultShown = false;
+
+  private rafId = 0;
+  private lastTime = 0;
+  private accumulator = 0;
+  private menuFrame = 0;
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    this.renderer = new PixelRenderer(this.sprites);
+
+    // Preload any optional external sprite URLs
+    for (const f of FIGHTER_ROSTER) {
+      this.sprites.preloadExternal(f);
+    }
+
+    this.mountDom();
+    this.input.attach();
+    this.bindGlobalShortcuts();
+    this.renderTitleOverlay();
+    this.updateToolbarAndKeybar();
+    this.startLoop();
+  }
+
+  private mountDom(): void {
+    this.root.innerHTML = `
+      <header class="top-bar">
+        <div class="brand-title">
+          <span>星炎乱斗</span>
+          <span class="brand-badge">6-BTN PIXEL BVN</span>
+        </div>
+        <div class="toolbar-group">
+          <button class="pixel-btn" id="btn-layout" type="button"></button>
+          <button class="pixel-btn" id="btn-sound" type="button"></button>
+          <button class="pixel-btn" id="btn-movelist" type="button">出招表</button>
+          <button class="pixel-btn" id="btn-pause" type="button">暂停</button>
+          <button class="pixel-btn" id="btn-home" type="button">主菜单</button>
+        </div>
+      </header>
+
+      <main class="stage-shell">
+        <canvas id="game-canvas" width="${LOGIC_WIDTH}" height="${LOGIC_HEIGHT}"></canvas>
+        <div class="overlay-layer" id="overlay-title"></div>
+        <div class="overlay-layer hidden" id="overlay-select"></div>
+        <div class="overlay-layer hidden" id="overlay-modal"></div>
+        <div class="overlay-layer hidden" id="overlay-result"></div>
+      </main>
+
+      <footer class="key-guide-bar" id="key-guide-bar"></footer>
+    `;
+
+    this.canvas = this.root.querySelector<HTMLCanvasElement>('#game-canvas')!;
+    this.ctx = this.canvas.getContext('2d')!;
+    this.ctx.imageSmoothingEnabled = false;
+
+    this.titleOverlay = this.root.querySelector('#overlay-title')!;
+    this.selectOverlay = this.root.querySelector('#overlay-select')!;
+    this.modalOverlay = this.root.querySelector('#overlay-modal')!;
+    this.resultOverlay = this.root.querySelector('#overlay-result')!;
+    this.keyGuideBar = this.root.querySelector('#key-guide-bar')!;
+
+    this.layoutToggleBtn = this.root.querySelector('#btn-layout')!;
+    this.soundToggleBtn = this.root.querySelector('#btn-sound')!;
+    this.movelistBtn = this.root.querySelector('#btn-movelist')!;
+    this.pauseBtn = this.root.querySelector('#btn-pause')!;
+    this.homeBtn = this.root.querySelector('#btn-home')!;
+
+    this.layoutToggleBtn.addEventListener('click', () => {
+      this.sound.unlock();
+      const next: ControlLayoutId = this.input.getLayout() === 'classic' ? 'compact' : 'classic';
+      this.input.setLayout(next);
+      this.updateToolbarAndKeybar();
+      if (this.screen === 'title') this.renderTitleOverlay();
+      if (this.showMoveList) this.renderMoveListModal();
+    });
+
+    this.soundToggleBtn.addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.setMuted(!this.sound.isMuted());
+      this.updateToolbarAndKeybar();
+    });
+
+    this.movelistBtn.addEventListener('click', () => {
+      this.sound.unlock();
+      this.showMoveList = !this.showMoveList;
+      if (this.showMoveList) {
+        this.paused = true;
+        this.renderMoveListModal();
+      } else {
+        this.paused = false;
+        this.modalOverlay.classList.add('hidden');
+      }
+      this.updateToolbarAndKeybar();
+    });
+
+    this.pauseBtn.addEventListener('click', () => {
+      if (this.screen !== 'battle') return;
+      this.paused = !this.paused;
+      if (this.paused) {
+        this.renderPauseModal();
+      } else {
+        this.showMoveList = false;
+        this.modalOverlay.classList.add('hidden');
+      }
+      this.updateToolbarAndKeybar();
+    });
+
+    this.homeBtn.addEventListener('click', () => {
+      this.goToTitle();
+    });
+  }
+
+  private bindGlobalShortcuts(): void {
+    window.addEventListener('keydown', (e) => {
+      this.sound.unlock();
+      if (e.code === 'F1' && this.match) {
+        e.preventDefault();
+        this.match.showHitboxes = !this.match.showHitboxes;
+      } else if (e.code === 'Escape') {
+        if (this.showMoveList) {
+          this.showMoveList = false;
+          this.paused = false;
+          this.modalOverlay.classList.add('hidden');
+          this.updateToolbarAndKeybar();
+        } else if (this.screen === 'battle' && this.match && this.match.phase !== 'match_over') {
+          this.paused = !this.paused;
+          if (this.paused) this.renderPauseModal();
+          else this.modalOverlay.classList.add('hidden');
+          this.updateToolbarAndKeybar();
+        }
+      }
+    });
+  }
+
+  private updateToolbarAndKeybar(): void {
+    const layoutMeta = CONTROL_LAYOUTS[this.input.getLayout()];
+    this.layoutToggleBtn.textContent =
+      layoutMeta.id === 'classic' ? '键位: 经典小键盘 6 键' : '键位: 笔记本双人 6 键';
+    this.layoutToggleBtn.classList.toggle('active', layoutMeta.id === 'compact');
+
+    this.soundToggleBtn.textContent = this.sound.isMuted() ? '音效: 已静音' : '音效: 开启';
+    this.soundToggleBtn.classList.toggle('active', !this.sound.isMuted());
+
+    this.pauseBtn.disabled = this.screen !== 'battle';
+    this.pauseBtn.textContent = this.paused ? '继续战斗' : '暂停';
+
+    this.keyGuideBar.innerHTML = `
+      <div class="key-guide-side">
+        <span class="p1-dot">1P</span>
+        <span>移动/防 <span class="kbd">${layoutMeta.p1Labels.move}</span></span>
+        <span><span class="kbd">${layoutMeta.p1Labels.actionsBottom}</span></span>
+        <span><span class="kbd">${layoutMeta.p1Labels.actionsTop}</span></span>
+      </div>
+      <div class="key-guide-side">
+        <span class="p2-dot">2P</span>
+        <span>移动/防 <span class="kbd">${layoutMeta.p2Labels.move}</span></span>
+        <span><span class="kbd">${layoutMeta.p2Labels.actionsBottom}</span></span>
+        <span><span class="kbd">${layoutMeta.p2Labels.actionsTop}</span></span>
+      </div>
+    `;
+  }
+
+  private goToTitle(): void {
+    this.screen = 'title';
+    this.match = null;
+    this.paused = false;
+    this.showMoveList = false;
+    this.resultShown = false;
+    this.selectOverlay.classList.add('hidden');
+    this.modalOverlay.classList.add('hidden');
+    this.resultOverlay.classList.add('hidden');
+    this.titleOverlay.classList.remove('hidden');
+    this.renderTitleOverlay();
+    this.updateToolbarAndKeybar();
+  }
+
+  private renderTitleOverlay(): void {
+    const layoutMeta = CONTROL_LAYOUTS[this.input.getLayout()];
+    this.titleOverlay.innerHTML = `
+      <div class="title-hero">
+        <div class="title-sub">16-BIT PIXEL ANIME FIGHTER ENGINE</div>
+        <h1 class="title-logo">星炎乱斗</h1>
+        <p class="title-tagline">经典 4 方向 + 6 动作键（3×2 矩阵）· 瞬步替身 · 援护召唤 · 三格气超必杀</p>
+      </div>
+
+      <div class="mode-grid">
+        <button class="mode-card flame" data-mode="ai" type="button">
+          <span class="mode-card-tag">1P VS CPU</span>
+          <span class="mode-card-title">人机对战</span>
+          <span class="mode-card-desc">三局两胜挑战智能 AI（支持简单 / 普通 / 困难），单人随时爽打。</span>
+        </button>
+        <button class="mode-card" data-mode="pvp" type="button">
+          <span class="mode-card-tag">1P VS 2P</span>
+          <span class="mode-card-title">本地双人同屏</span>
+          <span class="mode-card-desc">支持传统小键盘，也可一键切换笔记本左右手无冲突 6 键双打。</span>
+        </button>
+        <button class="mode-card" data-mode="training" type="button">
+          <span class="mode-card-tag">FREE PRACTICE</span>
+          <span class="mode-card-title">自由练习场</span>
+          <span class="mode-card-desc">无限气、自动回血与极速援护充能，随心测试连段与三格超必杀。</span>
+        </button>
+      </div>
+
+      <div class="layout-preview-strip">
+        <div>
+          <strong>当前键位：${layoutMeta.label}</strong><br />
+          <span>${layoutMeta.shortDesc}（可随时点击右上角切换；战斗中按 <span class="kbd">F1</span> 看判定框）</span>
+        </div>
+        <button class="pixel-btn" id="title-switch-layout" type="button">切换键位方案</button>
+      </div>
+    `;
+
+    this.titleOverlay.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sound.unlock();
+        this.sound.play('assistCall');
+        this.selectedMode = btn.dataset.mode as GameMode;
+        if (this.selectedMode === 'pvp' && this.input.getLayout() === 'classic') {
+          // Keep current layout but user can toggle effortlessly in select/top bar
+        }
+        this.openCharacterSelect();
+      });
+    });
+
+    this.titleOverlay.querySelector('#title-switch-layout')?.addEventListener('click', () => {
+      this.sound.unlock();
+      const next: ControlLayoutId = this.input.getLayout() === 'classic' ? 'compact' : 'classic';
+      this.input.setLayout(next);
+      this.updateToolbarAndKeybar();
+      this.renderTitleOverlay();
+    });
+  }
+
+  private openCharacterSelect(): void {
+    this.screen = 'select';
+    this.titleOverlay.classList.add('hidden');
+    this.resultOverlay.classList.add('hidden');
+    this.modalOverlay.classList.add('hidden');
+    this.selectOverlay.classList.remove('hidden');
+    this.renderSelectOverlay();
+    this.updateToolbarAndKeybar();
+  }
+
+  private renderSelectOverlay(): void {
+    const modeLabel =
+      this.selectedMode === 'ai'
+        ? '人机对战（1P vs AI）'
+        : this.selectedMode === 'pvp'
+          ? '本地双人（1P vs 2P）'
+          : '自由练习场（无限气）';
+
+    const renderFighterCards = (slot: 0 | 1) =>
+      FIGHTER_ROSTER.map((f) => {
+        const selected = slot === 0 ? this.p1FighterId === f.id : this.p2FighterId === f.id;
+        const cls = selected ? (slot === 0 ? 'selected-p1' : 'selected-p2') : '';
+        return `
+          <button class="choice-card ${cls}" data-pick-fighter="${slot}:${f.id}" type="button">
+            <canvas class="portrait-canvas" width="64" height="64" data-portrait-fighter="${f.id}:${slot}"></canvas>
+            <div class="choice-meta">
+              <div class="choice-name">${f.name} · ${f.title}</div>
+              <div class="choice-sub">${f.archetype}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+    const renderAssistCards = (slot: 0 | 1) =>
+      ASSIST_ROSTER.map((a) => {
+        const selected = slot === 0 ? this.p1AssistId === a.id : this.p2AssistId === a.id;
+        const cls = selected ? (slot === 0 ? 'selected-p1' : 'selected-p2') : '';
+        return `
+          <button class="choice-card ${cls}" data-pick-assist="${slot}:${a.id}" type="button">
+            <canvas class="portrait-canvas assist-portrait" width="64" height="64" data-portrait-assist="${a.id}"></canvas>
+            <div class="choice-meta">
+              <div class="choice-name">${a.name} · ${a.title}</div>
+              <div class="choice-sub">${a.description}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+    const p2Label = this.selectedMode === 'ai' ? '2P（AI 对手）' : this.selectedMode === 'training' ? '2P（木桩对手）' : '2P 玩家';
+
+    this.selectOverlay.innerHTML = `
+      <div class="select-panel">
+        <div class="select-header">
+          <h2>选择出战角色与援护 · ${modeLabel}</h2>
+          <button class="pixel-btn" id="btn-back-title" type="button">返回标题</button>
+        </div>
+
+        <div class="select-columns">
+          <section class="player-select-box p1">
+            <div class="player-box-title">
+              <span class="p1-dot">1P 玩家</span>
+              <span>主战：${getFighterById(this.p1FighterId).name} / 援护：${getAssistById(this.p1AssistId).name}</span>
+            </div>
+            <div class="fighter-choices">${renderFighterCards(0)}</div>
+            <div class="assist-section-label">选择援护角色（战斗中按 O / Y 召唤）</div>
+            <div class="fighter-choices">${renderAssistCards(0)}</div>
+          </section>
+
+          <section class="player-select-box p2">
+            <div class="player-box-title">
+              <span class="p2-dot">${p2Label}</span>
+              <span>主战：${getFighterById(this.p2FighterId).name} / 援护：${getAssistById(this.p2AssistId).name}</span>
+            </div>
+            <div class="fighter-choices">${renderFighterCards(1)}</div>
+            <div class="assist-section-label">选择援护角色（战斗中按 小键盘6 / O 召唤）</div>
+            <div class="fighter-choices">${renderAssistCards(1)}</div>
+          </section>
+        </div>
+
+        <div class="select-footer">
+          <div class="ai-diff-row">
+            ${
+              this.selectedMode === 'ai'
+                ? `
+                  <span>AI 强度：</span>
+                  <button class="pixel-btn ${this.aiDifficulty === 'easy' ? 'active' : ''}" data-diff="easy" type="button">简单</button>
+                  <button class="pixel-btn ${this.aiDifficulty === 'normal' ? 'active' : ''}" data-diff="normal" type="button">普通</button>
+                  <button class="pixel-btn ${this.aiDifficulty === 'hard' ? 'active' : ''}" data-diff="hard" type="button">困难</button>
+                `
+                : `<span>地图：<strong>云巅武道台</strong>（支持镜像对战自动换色）</span>`
+            }
+          </div>
+          <button class="pixel-btn primary" id="btn-start-battle" type="button" style="font-size:15px;padding:8px 22px;">
+            开始战斗 FIGHT!
+          </button>
+        </div>
+      </div>
+    `;
+
+    // Paint crisp pixel portraits onto preview canvases
+    this.selectOverlay.querySelectorAll<HTMLCanvasElement>('[data-portrait-fighter]').forEach((c) => {
+      const [id, slotStr] = c.dataset.portraitFighter!.split(':');
+      const fighter = getFighterById(id);
+      const useAlt = slotStr === '1' && this.p1FighterId === id;
+      const frame = this.sprites.getFighterFrame(fighter, 'idle', 0, useAlt, false);
+      const pctx = c.getContext('2d')!;
+      pctx.imageSmoothingEnabled = false;
+      pctx.clearRect(0, 0, c.width, c.height);
+      pctx.drawImage(frame, 0, 0);
+    });
+
+    this.selectOverlay.querySelectorAll<HTMLCanvasElement>('[data-portrait-assist]').forEach((c) => {
+      const assist = getAssistById(c.dataset.portraitAssist!);
+      const frame = this.sprites.getAssistFrame(assist, true);
+      const pctx = c.getContext('2d')!;
+      pctx.imageSmoothingEnabled = false;
+      pctx.clearRect(0, 0, c.width, c.height);
+      pctx.drawImage(frame, 0, 0);
+    });
+
+    this.selectOverlay.querySelectorAll<HTMLButtonElement>('[data-pick-fighter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sound.unlock();
+        this.sound.play('jump');
+        const [slotStr, id] = btn.dataset.pickFighter!.split(':');
+        if (slotStr === '0') this.p1FighterId = id;
+        else this.p2FighterId = id;
+        this.renderSelectOverlay();
+      });
+    });
+
+    this.selectOverlay.querySelectorAll<HTMLButtonElement>('[data-pick-assist]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sound.unlock();
+        this.sound.play('assistCall');
+        const [slotStr, id] = btn.dataset.pickAssist!.split(':');
+        if (slotStr === '0') this.p1AssistId = id;
+        else this.p2AssistId = id;
+        this.renderSelectOverlay();
+      });
+    });
+
+    this.selectOverlay.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.aiDifficulty = btn.dataset.diff as AiDifficulty;
+        this.renderSelectOverlay();
+      });
+    });
+
+    this.selectOverlay.querySelector('#btn-back-title')?.addEventListener('click', () => {
+      this.goToTitle();
+    });
+
+    this.selectOverlay.querySelector('#btn-start-battle')?.addEventListener('click', () => {
+      this.sound.unlock();
+      this.startBattle();
+    });
+  }
+
+  private startBattle(): void {
+    this.screen = 'battle';
+    this.paused = false;
+    this.showMoveList = false;
+    this.resultShown = false;
+    this.input.clearAll();
+    this.renderer.resetCamera();
+
+    this.match = createMatchState({
+      mode: this.selectedMode,
+      aiDifficulty: this.aiDifficulty,
+      p1Config: getFighterById(this.p1FighterId),
+      p2Config: getFighterById(this.p2FighterId),
+      p1Assist: getAssistById(this.p1AssistId),
+      p2Assist: getAssistById(this.p2AssistId),
+    });
+
+    this.titleOverlay.classList.add('hidden');
+    this.selectOverlay.classList.add('hidden');
+    this.modalOverlay.classList.add('hidden');
+    this.resultOverlay.classList.add('hidden');
+    this.updateToolbarAndKeybar();
+  }
+
+  private renderPauseModal(): void {
+    this.modalOverlay.classList.remove('hidden');
+    this.modalOverlay.innerHTML = `
+      <div class="modal-card" style="max-width:420px;text-align:center;">
+        <div class="modal-header">
+          <h3>战斗已暂停</h3>
+          <button class="pixel-btn" id="pause-resume" type="button">继续</button>
+        </div>
+        <div class="result-actions">
+          <button class="pixel-btn primary" id="pause-resume-main" type="button">返回战斗</button>
+          <button class="pixel-btn" id="pause-movelist" type="button">查看 6 键出招表</button>
+          <button class="pixel-btn" id="pause-restart" type="button">重新开局</button>
+          <button class="pixel-btn" id="pause-reselect" type="button">重新选人</button>
+          <button class="pixel-btn" id="pause-home" type="button">返回主菜单</button>
+        </div>
+      </div>
+    `;
+
+    const resume = () => {
+      this.paused = false;
+      this.modalOverlay.classList.add('hidden');
+      this.updateToolbarAndKeybar();
+    };
+    this.modalOverlay.querySelector('#pause-resume')?.addEventListener('click', resume);
+    this.modalOverlay.querySelector('#pause-resume-main')?.addEventListener('click', resume);
+    this.modalOverlay.querySelector('#pause-movelist')?.addEventListener('click', () => {
+      this.showMoveList = true;
+      this.renderMoveListModal();
+    });
+    this.modalOverlay.querySelector('#pause-restart')?.addEventListener('click', () => this.startBattle());
+    this.modalOverlay.querySelector('#pause-reselect')?.addEventListener('click', () => this.openCharacterSelect());
+    this.modalOverlay.querySelector('#pause-home')?.addEventListener('click', () => this.goToTitle());
+  }
+
+  private renderMoveListModal(): void {
+    const layoutMeta = CONTROL_LAYOUTS[this.input.getLayout()];
+    const renderCol = (id: string, cls: string) => {
+      const f = getFighterById(id);
+      return `
+        <div class="movelist-col ${cls}">
+          <h4>${f.name} · ${f.title}</h4>
+          ${f.moveListSummary
+            .map(
+              (m) => `
+              <div class="move-row">
+                <span class="move-input">${m.input}</span>
+                <span><strong>${m.name}</strong></span>
+                <span class="move-desc">${m.note}</span>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      `;
+    };
+
+    this.modalOverlay.classList.remove('hidden');
+    this.modalOverlay.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>完整 6 键出招表（BVN 战斗机制）</h3>
+          <button class="pixel-btn primary" id="close-movelist" type="button">关闭</button>
+        </div>
+
+        <div style="font-size:12px;color:var(--text-dim);line-height:1.6;">
+          <strong>通用操作（以经典 1P 键位示意，当前布局：${layoutMeta.label}）：</strong><br />
+          <span class="kbd">A/D</span> 移动 · <span class="kbd">S</span> 原地格挡 ·
+          <span class="kbd">K</span> 跳跃/二段跳（<span class="kbd">W</span> 专用于方向派生不误跳） ·
+          <span class="kbd">L</span> 地面/空中瞬步（受击或防御中耐力 ≥ 55% 按 <span class="kbd">L</span> 可<strong>瞬步替身</strong>绕后脱身！） ·
+          <span class="kbd">O</span> 满辅助槽召唤援护角色 ·
+          <span class="kbd">F1</span> 切换判定框显示
+        </div>
+
+        <div class="movelist-grid">
+          ${renderCol('yanwu', 'flame')}
+          ${renderCol('xingkai', 'star')}
+        </div>
+      </div>
+    `;
+
+    this.modalOverlay.querySelector('#close-movelist')?.addEventListener('click', () => {
+      this.showMoveList = false;
+      this.paused = false;
+      this.modalOverlay.classList.add('hidden');
+      this.updateToolbarAndKeybar();
+    });
+  }
+
+  private showResultOverlay(state: MatchState): void {
+    const winner = state.winnerSlot !== null ? state.fighters[state.winnerSlot] : null;
+    const winnerLabel =
+      winner === null
+        ? '平局 DRAW'
+        : `${winner.slot === 0 ? '1P' : this.selectedMode === 'ai' ? 'AI (2P)' : '2P'} ${winner.config.name} 获胜！`;
+
+    this.resultOverlay.classList.remove('hidden');
+    this.resultOverlay.innerHTML = `
+      <div class="result-banner">
+        <div class="title-sub">MATCH COMPLETE</div>
+        <div class="result-winner">${winnerLabel}</div>
+        <div class="result-sub">最终比分 ${state.wins[0]} : ${state.wins[1]} · 云巅武道台</div>
+        <div class="result-actions">
+          <button class="pixel-btn primary" id="res-rematch" type="button">再来一局</button>
+          <button class="pixel-btn" id="res-select" type="button">重新选人</button>
+          <button class="pixel-btn" id="res-home" type="button">返回主菜单</button>
+        </div>
+      </div>
+    `;
+
+    this.resultOverlay.querySelector('#res-rematch')?.addEventListener('click', () => this.startBattle());
+    this.resultOverlay.querySelector('#res-select')?.addEventListener('click', () => this.openCharacterSelect());
+    this.resultOverlay.querySelector('#res-home')?.addEventListener('click', () => this.goToTitle());
+  }
+
+  private handleCombatEvents(events: CombatEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === 'sfx' && ev.sfx) {
+        this.sound.play(ev.sfx);
+      }
+    }
+  }
+
+  private startLoop(): void {
+    this.lastTime = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.08, (now - this.lastTime) / 1000);
+      this.lastTime = now;
+
+      if (this.screen === 'battle' && this.match) {
+        if (!this.paused) {
+          this.accumulator += dt;
+          while (this.accumulator >= FIXED_DT) {
+            this.accumulator -= FIXED_DT;
+            const p1Input = this.input.pollSlot(0);
+            let p2Input: InputSnapshot;
+            if (this.match.mode === 'pvp') {
+              p2Input = this.input.pollSlot(1);
+            } else {
+              p2Input = this.ai.computeInput(this.match, 1);
+            }
+
+            const events = stepMatch(this.match, [p1Input, p2Input], (slot, key) => {
+              if (slot === 0 || this.match?.mode === 'pvp') {
+                this.input.consumeBuffer(slot, key);
+              }
+            });
+            this.handleCombatEvents(events);
+
+            if (this.match.phase === 'match_over' && !this.resultShown) {
+              this.resultShown = true;
+              this.showResultOverlay(this.match);
+            }
+          }
+        }
+        this.renderer.renderMatch(this.ctx, this.match);
+      } else {
+        this.menuFrame += 1;
+        this.renderer.renderMenuBackdrop(this.ctx, this.menuFrame);
+      }
+
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  destroy(): void {
+    cancelAnimationFrame(this.rafId);
+    this.input.detach();
+  }
+}
