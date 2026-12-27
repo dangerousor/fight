@@ -10,7 +10,7 @@ function disc(c: Ink, x: number, y: number, r: number, color: string | CanvasGra
   c.fill();
 }
 
-function halo(c: Ink, r: number, color: string) {
+export function halo(c: Ink, r: number, color: string) {
   const gradient = c.createRadialGradient(0, 0, 0, 0, 0, r);
   gradient.addColorStop(0, color);
   gradient.addColorStop(1, `${color}00`);
@@ -144,9 +144,7 @@ function slipstream(c: Ink, rx: number, ry: number, frame: number, color: string
   c.restore();
 }
 
-export function drawShuriken(c: Ink, kind: ShurikenKind, rx: number, ry: number, frame: number, flying = false) {
-  const rim = kind === 'lavaShuriken' ? '#ffa334' : kind === 'beastShuriken' ? '#c693ff' : '#71e8ff';
-  if (flying) slipstream(c, rx, ry, frame, rim);
+export function windBlades(c: Ink, rx: number, ry: number, frame: number, rim: string) {
   c.save();
   c.scale(1, ry / rx);
   c.rotate(frame * 0.25);
@@ -169,6 +167,12 @@ export function drawShuriken(c: Ink, kind: ShurikenKind, rx: number, ry: number,
     c.stroke();
   }
   c.restore();
+}
+
+export function drawShuriken(c: Ink, kind: ShurikenKind, rx: number, ry: number, frame: number, flying = false) {
+  const rim = kind === 'lavaShuriken' ? '#ffa334' : kind === 'beastShuriken' ? '#c693ff' : '#71e8ff';
+  if (flying) slipstream(c, rx, ry, frame, rim);
+  windBlades(c, rx, ry, frame, rim);
   spiralCore(c, kind, rx * 0.4, frame);
 }
 

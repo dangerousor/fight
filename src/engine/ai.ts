@@ -84,7 +84,8 @@ export class AiController {
     const { super1, superUp, superDown, specialNeutral } = fighterForm(me.config, me.burstFrames > 0).moves;
     const canReachWithSkill = !me.grounded || absDx <= (specialNeutral.echoRange ?? Infinity);
     const canUse = (move: MoveDef) =>
-      me.energy >= requiredEnergy(move) && absDx <= (move.aiRange ?? move.echoRange ?? 230) && (!move.groundOnly || me.grounded);
+      me.energy >= requiredEnergy(move) && absDx <= (move.aiRange ?? move.targetRange ?? move.echoRange ?? 230) &&
+      (!move.groundOnly || me.grounded);
     // Bank early meter for a transformation or a full super; spend freely in danger or when awakened.
     const spendSingle = canUse(super1) &&
       (me.burstFrames > 0 || me.hp <= me.config.maxHp / 2 || opp.hp <= opp.config.maxHp / 4);

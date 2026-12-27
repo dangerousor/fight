@@ -33,6 +33,7 @@
 - 持丸跑动换脚时复用同一个 `chakra` 对象，保留同一段有效判定。全力十字和手里剑用 `shot` 的 `hold` 配置非末击，弹体本身配置末击；`hitsRemaining` 包含首尾，`hitIntervalFrames` 不含击停。只有命中并造成受击硬直才会原地停驻，后续仍要检查重叠。格挡、替身、解围和跨回合都不能留下追踪伤害。
 - [duelPortraits.png](src/content/duelPortraits.png) 是由项目提供的六张参考图裁切减色的两列三行特写图集。顺序为一护单刀／双刀、鸣人常态／九喇嘛过渡、六道两种特写。特写与逐帧像素精灵分开，图片不参与碰撞。
 - 分身是招式内的独立动作，不进飞行物或援护列表。`echoRange` 限制起手锁定的最远位置；[poses.ts](src/engine/poses.ts) 的 `echoActor` 从该位置和当前招式帧计算分身的步法与朝向。取消招式即取消后续补击。试一次挥空、一次受击打断、一次贴墙换边，确认没有追踪或残留判定。
+- 常态三格技的临时造型只标记 `pose.finisher`，不能改 `burstFrames` 或 `moveAwakened`。`targetRange` 固定起手时的地面落点。天锁斩月的斩击框以落点为原点，超大玉分身的 `drop` 使手掌和命中框一起俯冲；八个分身和本体投出的手里剑则各自保留发射时的 `VolleyArc`。改动 [finishers.ts](src/engine/finishers.ts) 的时序和轨迹时，同步检查 [duelSupers.ts](src/content/duelSupers.ts)、F1、镜像站位和投掷中途被打断的情况。
 
 ## 容易漏掉的边界
 

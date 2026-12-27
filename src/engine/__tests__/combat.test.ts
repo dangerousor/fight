@@ -6,7 +6,7 @@ import { YANWU_CONFIG } from '../../content/fighters/yanwu';
 import { ZHEFENG_CONFIG } from '../../content/fighters/zhefeng';
 import { ZHIYUAN_CONFIG } from '../../content/fighters/zhiyuan';
 import { createMatchState, getHitboxWorldRect, resetForNextRound, stepMatch } from '../combat';
-import { GRAB_END, THROW_IMPACT } from '../finishers';
+import { GRAB_END, THROW_IMPACT, VOLLEY_CAST, VOLLEY_RELEASE } from '../finishers';
 import { CONTROL_LAYOUTS, createEmptyInput, InputManager } from '../input';
 import { echoActor } from '../poses';
 import { frameFighters } from '../renderer';
@@ -584,6 +584,127 @@ describe('BVN 6-button fighting engine', () => {
     expect(events).toContainEqual({ type: 'cancelCharge', slot: 0 });
     expect(events.some((e) => e.sfx === 'shurikenThrow' || e.sfx === 'vortexHit')).toBe(false);
     expect(target.hp).toBe(target.config.maxHp);
+  });
+
+  it.each([
+    { config: ZHEFENG_CONFIG, hits: 2, damage: 274, finish: 'skyCut' },
+    { config: ZHIYUAN_CONFIG, hits: 4, damage: 272, finish: 'sageCrash' },
+  ])('$config.name can catch a jump at opening distance with the three-bar up super', ({ config, hits, damage, finish }) => {
+    const state = makeFightingState(config, ZHIYUAN_CONFIG);
+    const [caster, target] = state.fighters;
+    caster.energy = MAX_ENERGY;
+    advance(state, 1, { up: true, superPressed: true });
+    advance(state, state.superCutIn.framesLeft);
+    const events = advance(state, 1, {}, { jumpPressed: true });
+    for (let n = 0; n < 100 && target.state !== 'knockdown'; n++) {
+      const hp = target.hp;
+      events.push(...advance(state, 1));
+      if (target.hp < hp && caster.comboCount === 1) expect(target.y).toBeLessThan(GROUND_Y - 50);
+    }
+    expect(caster.comboCount).toBe(hits);
+    expect(caster.comboDamage).toBe(damage);
+    expect(target.state).toBe('knockdown');
+    expect(events.filter((e) => e.sfx === finish)).toHaveLength(1);
+    expect(caster.energy).toBe(0);
+    expect(caster.burstFrames).toBe(0);
+    expect(state.assists).toHaveLength(0);
+  });
+
+  it.each([ZHEFENG_CONFIG, ZHIYUAN_CONFIG])('$name marks a fixed landing, not the retreating defender', (config) => {
+    const state = makeFightingState(config, ZHIYUAN_CONFIG);
+    const [caster, target] = state.fighters;
+    const mark = target.x;
+    caster.energy = MAX_ENERGY;
+    const events = advance(state, 135, { superPressed: true, up: true }, { right: true });
+    expect(caster.target?.x).toBe(mark);
+    expect(target.hp).toBe(target.config.maxHp);
+    expect(caster.comboCount).toBe(0);
+    expect(events.some((e) => e.sfx === 'skyCut' || e.sfx === 'sageCrash')).toBe(false);
+  });
+
+  it('launches the royal crescent from either side and lets a substitution escape the delayed rupture', () => {
+    for (const escape of [false, true]) {
+      const state = makeFightingState(ZHEFENG_CONFIG, ZHEFENG_CONFIG);
+      const [target, caster] = state.fighters;
+      caster.energy = MAX_ENERGY;
+      advance(state, 1, {}, { superPressed: true, down: true });
+      for (let n = 0; n < 120 && (!caster.moveConnected || state.hitstopFrames); n++) advance(state, 1);
+      expect(state.projectiles[0]).toMatchObject({ kind: 'royalGetsuga', facing: -1, ownerSlot: 1, holding: true });
+      expect(target.state).toBe('hurt');
+      const events = advance(state, 28, { dashPressed: escape });
+      expect(events.some((e) => e.sfx === 'royalBreak')).toBe(!escape);
+      expect(caster.comboCount).toBe(escape ? 1 : 2);
+      expect(target.config.maxHp - target.hp).toBe(escape ? 68 : 274);
+      expect(state.projectiles).toHaveLength(0);
+      expect(caster.energy).toBe(0);
+      expect(caster.burstFrames).toBe(0);
+    }
+  });
+
+  it('throws eight independent clone blades and one finisher at the marked spot without spending assist', () => {
+    for (const evade of [false, true]) {
+      const state = makeFightingState(ZHIYUAN_CONFIG, ZHEFENG_CONFIG);
+      const [caster, target] = state.fighters;
+      caster.energy = MAX_ENERGY;
+      advance(state, 1, { down: true, superPressed: true });
+      advance(state, state.superCutIn.framesLeft + VOLLEY_RELEASE - 1);
+      expect(state.projectiles).toHaveLength(9);
+      expect(new Set(state.projectiles.map((p) => p.volley?.from[0])).size).toBe(9);
+      expect(state.projectiles.every((p) => p.sourceMove === caster.moveSerial && !p.burstActive)).toBe(true);
+      expect(target.hp).toBe(target.config.maxHp);
+      const events = advance(state, 70, {}, { dashPressed: evade, right: evade });
+      expect(events.filter((e) => e.sfx === 'tailHit')).toHaveLength(evade ? 0 : 8);
+      expect(events.filter((e) => e.sfx === 'tailStorm')).toHaveLength(evade ? 0 : 1);
+      expect(caster.comboCount).toBe(evade ? 0 : 9);
+      expect(target.config.maxHp - target.hp).toBe(evade ? 0 : 262);
+      expect(caster.assistGauge).toBe(MAX_ASSIST_GAUGE);
+      expect(caster.energy).toBe(0);
+      expect(caster.burstFrames).toBe(0);
+      expect(state.projectiles).toHaveLength(0);
+    }
+  });
+
+  it('keeps only the blades already in flight when the thrower is interrupted mid-volley', () => {
+    const state = makeFightingState(ZHIYUAN_CONFIG, ZHEFENG_CONFIG);
+    const [caster, target] = state.fighters;
+    target.x = caster.x + 40;
+    caster.energy = MAX_ENERGY;
+    advance(state, 1, { down: true, superPressed: true });
+    advance(state, state.superCutIn.framesLeft + VOLLEY_CAST - 1);
+    const first = state.projectiles[0];
+    advance(state, 5, {}, { attackPressed: true });
+    expect(caster.state).toBe('hurt');
+    expect(state.projectiles).toContain(first);
+    const released = state.projectiles.length;
+    expect(released).toBeGreaterThan(0);
+    expect(released).toBeLessThan(9);
+    const events = advance(state, 85);
+    expect(events.filter((e) => e.sfx === 'tailHit')).toHaveLength(released);
+    expect(events.some((e) => e.sfx === 'shurikenThrow' || e.sfx === 'tailStorm')).toBe(false);
+    expect(state.projectiles).toHaveLength(0);
+  });
+
+  it.each([ZHEFENG_CONFIG, ZHIYUAN_CONFIG])('$name cannot force a three-bar detonation through guard or interrupted wind-up', (config) => {
+    for (const block of [false, true]) {
+      const state = makeFightingState(config, ZHEFENG_CONFIG);
+      const [caster, target] = state.fighters;
+      caster.energy = MAX_ENERGY;
+      if (!block) target.x = caster.x + 40;
+      advance(state, 1, { down: true, superPressed: true });
+      advance(state, state.superCutIn.framesLeft + 32);
+      const events = advance(state, 150, {}, { down: block, attackPressed: !block });
+      if (block) {
+        expect(events.some((e) => e.sfx === 'block')).toBe(true);
+        expect(target.config.maxHp - target.hp).toBe(config === ZHEFENG_CONFIG ? 38 : 36);
+      } else {
+        expect(events).toContainEqual({ type: 'cancelCharge', slot: 0 });
+        expect(target.hp).toBe(target.config.maxHp);
+        expect(events.some((e) => e.sfx === 'royalLaunch' || e.sfx === 'volleyThrow')).toBe(false);
+      }
+      expect(events.some((e) => e.sfx === 'royalBreak' || e.sfx === 'tailStorm')).toBe(false);
+      expect(caster.comboCount).toBe(0);
+      expect(state.projectiles).toHaveLength(0);
+    }
   });
 
   it('cancels a visible echo on interruption and does not home in on a retreating target', () => {

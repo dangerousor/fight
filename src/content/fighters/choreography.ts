@@ -1,3 +1,4 @@
+import { VOLLEY_CLONES } from '../../engine/finishers';
 import { contactLine, poseIndex } from '../../engine/poses';
 import type {
   FighterConfig, FighterForm, FighterPose, HitboxSpec, MoveDef, MoveId, PoseTrack, ProjectileSpawnSpec, SfxId, Stances, StrikePart,
@@ -20,12 +21,14 @@ const impacts: Record<StrikePart, SfxId> = {
 
 function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack): HitboxSpec {
   const track = hit.echo?.track ?? actor;
-  if (hit.echo && (!move.echoRange || track[0][0] >= hit.startFrame)) {
+  if (hit.echo && (!(move.echoRange ?? move.targetRange) || track[0][0] >= hit.startFrame)) {
     throw new Error(`${move.displayName}: echo requires a target range and an approach`);
   }
   const index = poseIndex(track, hit.startFrame);
   const [frame, pose, part] = track[index];
   if (!part || frame !== hit.startFrame) throw new Error(`${move.displayName}: missing contact at ${hit.startFrame}`);
+  // These cuts erupt from a marked spot on the floor rather than the blade itself.
+  if (move.ultimate === 'tensa') return hit;
   const [a, b] = contactLine(pose, part);
   const blade = part === 'edge' || part === 'shortEdge' || part === 'weapon';
   const radius = pose.chakra?.radius ?? (blade ? 3 : 5);
@@ -33,7 +36,7 @@ function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack): HitboxS
   let next = index + 1;
   while (part === 'chakra' && next < track.length && track[next][1].chakra === pose.chakra) next++;
   const endFrame = Math.min(hit.endFrame, (track[next]?.[0] ?? move.totalFrames) - 1);
-  const impact = hit.echo && part !== 'chakra' ? 'echoHit' : impacts[part];
+  const impact = hit.echo?.drop ? hit.sfx : hit.echo && part !== 'chakra' ? 'echoHit' : impacts[part];
   return {
     ...hit, endFrame,
     offsetX: (a[0] + b[0]) / 2, offsetY: (a[1] + b[1]) / 2,
@@ -59,6 +62,15 @@ function score(move: MoveDef, track: PoseTrack): MoveDef {
   const projectiles = move.projectiles?.map((shot): ProjectileSpawnSpec => {
     const [frame, pose, part] = track[poseIndex(track, shot.frame)];
     const energyGainAttacker = move.energyCost ? 0 : shot.energyGainAttacker;
+    if (shot.volleyIndex !== undefined) {
+      if (shot.lifeFrames <= 2 || shot.volleyIndex < 0 || shot.volleyIndex > VOLLEY_CLONES || !move.targetRange) {
+        throw new Error(`${move.displayName}: invalid volley arc`);
+      }
+      if (shot.volleyIndex < VOLLEY_CLONES) return { ...shot, energyGainAttacker };
+      if (!pose.chakra || part !== 'chakra' || frame !== shot.frame) throw new Error(`${move.displayName}: missing final throw`);
+      const [offsetX, offsetY] = pose.chakra.center;
+      return { ...shot, energyGainAttacker, offsetX, offsetY };
+    }
     // Free projectiles are advanced once on the release tick.
     if (part === 'chakra' && pose.chakra?.kind === shot.kind && frame === shot.frame) {
       const [x, y] = pose.chakra.center;
@@ -72,6 +84,12 @@ function score(move: MoveDef, track: PoseTrack): MoveDef {
       throw new Error(`${move.displayName}: missing release at ${shot.frame}`);
     }
     const [a, b] = contactLine(pose, part);
+    if (shot.kind === 'royalGetsuga') {
+      return {
+        ...shot, energyGainAttacker, offsetX: (a[0] + b[0]) / 2 - shot.vx, offsetY: -shot.height / 2,
+        sfx: 'royalLaunch',
+      };
+    }
     const cross = shot.kind === 'getsugaCross';
     return {
       ...shot, energyGainAttacker, offsetX: (a[0] + b[0]) / 2 - shot.vx, offsetY: (a[1] + b[1]) / 2 - shot.vy,

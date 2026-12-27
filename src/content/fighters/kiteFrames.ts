@@ -1,3 +1,4 @@
+import { VOLLEY_RELEASE } from '../../engine/finishers';
 import type { EchoStrike, FighterPose, Joint, PoseTrack, ShurikenKind, StrikePart } from '../../engine/types';
 import { recoil, type Choreography } from './choreography';
 
@@ -69,6 +70,32 @@ export const windAssist = [
   palm([0, -18], [5, -31], [12, -1], [-13, -1], [23, -24], [21, -28], 4),
   palm([1, -16], [9, -29], [14, -1], [-13, -1], [27, -26], [25, -21], 9),
 ];
+
+const paths = (pose: FighterPose): FighterPose => ({ ...pose, finisher: 'sixPaths' });
+const sageMode = (pose: FighterPose): FighterPose => ({ ...pose, finisher: 'sage' });
+export const volleyPoses = { rise: lift, hold: overhead, windup: sail, cast, exit: reach };
+// One through eight tails: core colour, rim, release offset and flight time.
+export const tailBlades = [
+  ['#dfab63', '#fff1b0', 1, 24], ['#388afa', '#c9feff', 4, 26],
+  ['#2de3e8', '#ddfdff', 0, 23], ['#ff5716', '#fff28e', 3, 25],
+  ['#f5dab2', '#fffcef', 5, 19], ['#83f6c5', '#fbffe6', 2, 27],
+  ['#bded60', '#f5ffc1', 6, 21], ['#b07bff', '#fcd0fe', 1, 21],
+] as const;
+const raisedStar: FighterPose = paths({
+  ...overhead, chakra: { kind: 'windShuriken', radius: 35, center: [7, -73] },
+});
+
+export function sageDive(frame: number, reverse: boolean, radius: number): EchoStrike {
+  const plunge: FighterPose = { ...dive, hand: [32, -6] };
+  return {
+    reverse, elevation: 12, travel: radius * 0.8, arc: 0, drop: 112,
+    track: [
+      [frame - 10, sageMode(lift)], [frame - 7, sageMode(rasengan(sail, 7))],
+      [frame - 3, sageMode(rasengan(glide, radius * 0.65))],
+      [frame, sageMode(rasengan(plunge, radius)), 'chakra'], [frame + 9, sageMode(plant)], [frame + 12, fold],
+    ],
+  };
+}
 
 function throwTrack(kind: ShurikenKind, radius: number): PoseTrack {
   const frame = shurikenRelease[kind];
@@ -148,8 +175,21 @@ export const swiftPalm: Choreography = {
     waveRush: [[1, lean], [3, kunai(windup, [-16, -29])], [5, cut, 'weapon'], [15, reach], [19, turn], [25, armed]],
     waveRetreat: [[1, seal], [4, sail], [9, fold], [14, wall], [21, ready], [26, wait]],
     super1: throwTrack('windShuriken', 25),
-    superUp: [[1, crouch], [3, windup], [6, rise, 'hand'], [10, sky], [14, lift], [19, seal], [26, fold], [32, plant], [39, lean], [48, wait]],
-    superDown: [[1, seal], [5, fold], [9, plant], [14, crouch], [19, turn], [24, seal], [29, lean], [35, plant], [42, fold], [50, wait]],
+    superUp: [
+      [1, seal], [4, sageMode(fold)], [8, sageMode(seal)], [15, sageMode(sky)], [20, sageMode(turn)],
+      [26, sageMode(seal)], [34, sageMode(rise)], [40, sageMode(lift)], [46, sageMode(sail)],
+      [53, sageMode(plant)], [60, sageMode(crouch)], [66, turn], [72, armed],
+    ],
+    superDown: [
+      [1, seal], [5, fold], [9, paths({ ...seal, kurama: true })], [13, paths({ ...wait, kurama: true })],
+      [19, paths(seal)], [24, paths(rasengan(gather, 5))], [30, paths(rasengan(gather, 10))],
+      [36, paths({ ...lift, chakra: { kind: 'windShuriken', center: [15, -55], radius: 16 } })],
+      [42, paths({ ...overhead, chakra: { kind: 'windShuriken', center: [7, -68], radius: 25 } })],
+      [50, raisedStar], [VOLLEY_RELEASE - 16, { ...raisedStar, wind: 17 }], [VOLLEY_RELEASE, raisedStar, 'chakra'],
+      [VOLLEY_RELEASE + 1, paths(cast)], [VOLLEY_RELEASE + 7, paths(reach)], [VOLLEY_RELEASE + 15, paths(plant)],
+      [VOLLEY_RELEASE + 26, paths(crouch)], [VOLLEY_RELEASE + 34, paths(sageLow)],
+      [VOLLEY_RELEASE + 42, turn], [VOLLEY_RELEASE + 49, armed],
+    ],
   },
 };
 

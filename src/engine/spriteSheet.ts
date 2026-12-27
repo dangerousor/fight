@@ -141,6 +141,8 @@ export class SpriteBank {
   }
 
   getPoseFrame(config: FighterConfig, pose: FighterPose, alternate: boolean, awake: boolean, echo = false): HTMLCanvasElement {
+    // A finisher borrows the outfit, never the awakened moves or damage multiplier.
+    awake = awake || pose.finisher === 'horn' || pose.finisher === 'sixPaths';
     const key = `${config.id}:${alternate}:${awake}:${echo}`;
     let variants = this.poseCache.get(pose);
     if (!variants) {

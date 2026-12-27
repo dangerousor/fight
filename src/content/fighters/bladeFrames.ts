@@ -1,3 +1,4 @@
+import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../engine/finishers';
 import type { FighterPose, Joint, PoseTrack } from '../../engine/types';
 import { recoil, type Choreography } from './choreography';
 
@@ -54,6 +55,15 @@ const coilLow = sword([-6, -13], [-2, -26], [18, -1], [-16, -1], [8, -14], 12, -
 const highGuard = sword([-2, -20], [-4, -34], [14, -1], [-16, -1], [6, -42], -79, 5);
 const drawBack = sword([-8, -14], [-10, -28], [17, -1], [-18, -1], [-13, -33], -163, 11);
 const fullReach = sword([9, -14], [17, -25], [22, -1], [-19, -1], [31, -24], -6, 18);
+const horizontal = sword([1, -17], [6, -31], [15, -1], [-14, -1], [-7, -27], -128, 6, [[21, -27], 0]);
+const overhead = sword([0, -18], [3, -32], [15, -1], [-14, -1], [6, -43], -119, -2, [[18, -26], 0]);
+const cleave = sword([4, -14], [12, -26], [18, -1], [-17, -1], [25, -26], 0, 15, [[-1, -18], 152]);
+const press = sword([1, -17], [8, -29], [14, -1], [-15, -1], [10, -38], -119, 4, [[17, -19], 18]);
+const rake = sword([5, -12], [14, -23], [17, -1], [-20, -1], [23, -15], 17, 10, [[0, -28], -128]);
+
+function horn(pose: FighterPose): FighterPose {
+  return { ...pose, finisher: 'horn' };
+}
 
 export const heavyBlade: Choreography = {
   comboStops: [4, 4, 6, 4, 10],
@@ -99,8 +109,19 @@ export const heavyBlade: Choreography = {
       [94, { ...drawBack, wind: 17 }], [99, cock], [103, stepIn], [106, crest], [cleaver, fullReach, 'edge'],
       [112, sink], [119, grounded], [125, drag], [131, guard],
     ],
-    superUp: [[1, draw], [4, grounded], [6, sweep], [8, rise, 'edge'], [11, finish], [14, lift], [16, crest, 'edge'], [19, cock], [22, stepIn], [24, chop, 'edge'], [27, sink], [34, grounded], [42, drag], [48, guard]],
-    superDown: [[1, lift], [5, cock], [11, stepIn], [13, crest], [14, chop, 'edge'], [18, grounded], [22, draw], [25, sweep, 'edge'], [30, sink], [39, drag], [48, guard]],
+    superUp: [
+      [1, unsheathe], [4, { ...parry, finisher: 'tensa' }], [8, { ...coilLow, finisher: 'tensa' }],
+      [12, { ...sweep, finisher: 'tensa' }], [TENSA_LIFT, { ...rise, finisher: 'tensa' }, 'edge'],
+      [18, { ...highGuard, finisher: 'tensa' }], [23, { ...lift, finisher: 'tensa' }],
+      [SHELL_BREAK, { ...lift, finisher: 'innerBlade' }], [32, { ...cock, finisher: 'innerBlade' }],
+      [35, { ...crest, finisher: 'innerBlade' }], [TENSA_SPLIT, { ...fullReach, finisher: 'innerBlade' }, 'edge'],
+      [42, { ...sink, finisher: 'innerBlade' }], [49, { ...grounded, finisher: 'innerBlade' }], [56, drag], [63, guard],
+    ],
+    superDown: [
+      [1, unsheathe], [6, across], [10, horn(horizontal)], [21, horn({ ...horizontal, wind: 13 })],
+      [33, horn(overhead)], [42, horn({ ...overhead, wind: 17 })], [49, horn(press)],
+      [ROYAL_RELEASE, horn(cleave), 'edge'], [62, horn(rake)], [74, horn(horizontal)], [82, drag], [90, guard],
+    ],
   },
 };
 
@@ -108,9 +129,6 @@ const open = sword([-1, -17], [5, -30], [14, -1], [-16, -1], [13, -20], -55, 2, 
 const prowl = sword([-2, -16], [5, -28], [14, -1], [-16, -1], [14, -18], -51, 5, [[-13, -21], -154]);
 const twinGuard = sword([0, -21], [1, -36], [11, -1], [-12, -1], [10, -20], 25, 1, [[-12, -21], 137]);
 const twinRest = sword([-1, -20], [1, -35], [11, -1], [-12, -1], [11, -19], 23, 3, [[-12, -20], 141]);
-const horizontal = sword([1, -17], [6, -31], [15, -1], [-14, -1], [-7, -27], -128, 6, [[21, -27], 0]);
-const overhead = sword([0, -18], [3, -32], [15, -1], [-14, -1], [6, -43], -119, -2, [[18, -26], 0]);
-const cleave = sword([4, -14], [12, -26], [18, -1], [-17, -1], [25, -26], 0, 15, [[-1, -18], 152]);
 const close = sword([-4, -15], [-2, -29], [13, -1], [-15, -1], [8, -21], -79, -2, [[13, -31], 26]);
 const catchStep = sword([3, -15], [11, -26], [17, -1], [-17, -1], [-2, -24], -149, 12, [[24, -26], -14]);
 const hookUp = sword([2, -18], [6, -31], [12, -5], [-15, -1], [1, -16], 14, 7, [[20, -33], -53]);
@@ -119,8 +137,6 @@ const coil = sword([-5, -14], [1, -26], [16, -1], [-14, -1], [4, -14], 16, -4, [
 const returnCut = sword([5, -16], [11, -28], [18, -1], [-19, -1], [24, -20], -20, 15, [[-5, -20], 155]);
 const high = sword([0, -20], [3, -34], [11, -5], [-13, -1], [17, -29], -52, 9, [[-8, -17], 167]);
 const split = sword([1, -21], [0, -36], [15, -1], [-14, -1], [13, -40], -69, 7, [[-12, -32], -158]);
-const press = sword([1, -17], [8, -29], [14, -1], [-15, -1], [10, -38], -119, 4, [[17, -19], 18]);
-const rake = sword([5, -12], [14, -23], [17, -1], [-20, -1], [23, -15], 17, 10, [[0, -28], -128]);
 const low = sword([2, -10], [12, -20], [18, -1], [-16, -1], [0, -26], -165, 7, [[22, -10], 17]);
 const flight = sword([0, -18], [7, -29], [12, -8], [-14, -9], [21, -24], 15, 9, [[-6, -26], -146]);
 const turn = sword([0, -17], [8, -30], [7, -7], [-14, -14], [1, -34], -128, 14, [[21, -19], 21]);

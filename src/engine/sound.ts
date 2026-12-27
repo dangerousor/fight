@@ -7,7 +7,8 @@ interface Voice {
 }
 
 export function isChargeSound(sfx: SfxId): boolean {
-  return sfx === 'charge' || sfx === 'spiralCharge' || sfx === 'windRise' || sfx === 'bladeGather';
+  return sfx === 'charge' || sfx === 'spiralCharge' || sfx === 'windRise' || sfx === 'bladeGather' ||
+    sfx === 'royalCharge' || sfx === 'volleyRise';
 }
 
 export class SoundEngine {
@@ -144,6 +145,41 @@ export class SoundEngine {
         this.playTone(now + 0.028, 0.35, 'sine', 135, 42, 0.68, 0.004);
         this.playFilteredNoise(now + 0.04, 0.29, 1900, 110, 'lowpass', 0.58);
         break;
+      case 'shellShatter':
+        this.playFilteredNoise(now, 0.17, 7400, 1600, 'highpass', 0.46, 0.002);
+        for (const [i, freq] of [1900, 3140, 2470, 4460].entries()) {
+          this.playTone(now + i * 0.017, 0.22, 'sine', freq, freq * 0.91, 0.19, 0.001);
+        }
+        break;
+      case 'skyCut':
+        this.playTone(now, 0.35, 'triangle', 164, 39, 0.76, 0.002);
+        this.playFilteredNoise(now, 0.46, 7400, 180, 'bandpass', 0.84, 0.003);
+        this.playTone(now + 0.028, 0.56, 'sine', 2320, 1950, 0.22, 0.003);
+        this.playFilteredNoise(now + 0.1, 0.41, 200, 3750, 'bandpass', 0.57, 0.21);
+        break;
+      case 'royalCharge':
+        this.playTone(now, 0.72, 'sine', 74, 228, 0.51, 0.14);
+        this.playFilteredNoise(now, 0.71, 125, 4200, 'bandpass', 0.82, 0.58);
+        this.playTone(now + 0.34, 0.35, 'triangle', 430, 1620, 0.23, 0.068);
+        break;
+      case 'royalLaunch':
+        this.playFilteredNoise(now, 0.49, 5900, 126, 'bandpass', 0.91, 0.005);
+        this.playTone(now, 0.42, 'triangle', 292, 50, 0.64, 0.003);
+        this.playTone(now + 0.045, 0.36, 'sine', 1520, 176, 0.23);
+        break;
+      case 'royalCut':
+        this.playFilteredNoise(now, 0.09, 8700, 1650, 'highpass', 0.62, 0.001);
+        this.playTone(now, 0.23, 'sine', 2070, 1620, 0.37, 0.001);
+        this.playTone(now, 0.19, 'triangle', 328, 68, 0.58, 0.002);
+        break;
+      case 'royalBreak':
+        this.playTone(now, 0.65, 'sine', 127, 31, 0.91, 0.005);
+        this.playTone(now, 0.29, 'triangle', 257, 52, 0.49, 0.002);
+        this.playFilteredNoise(now, 0.8, 5200, 82, 'lowpass', 0.77, 0.004);
+        for (const delay of [0.074, 0.143, 0.201]) {
+          this.playFilteredNoise(now + delay, 0.27, 3400, 420, 'bandpass', 0.63, 0.005);
+        }
+        break;
       case 'spiralCharge':
         this.playFilteredNoise(now, 0.23, 360, 4100, 'bandpass', 0.55);
         this.playTone(now, 0.21, 'sine', 250, 940, 0.21);
@@ -181,6 +217,35 @@ export class SoundEngine {
         this.playTone(now + 0.012, 0.54, 'sine', 116, 31, 0.84, 0.006);
         this.playFilteredNoise(now, 0.49, 3800, 86, 'lowpass', 0.73, 0.003);
         this.playFilteredNoise(now + 0.068, 0.41, 260, 1950, 'bandpass', 0.49, 0.13);
+        break;
+      case 'sageCrash':
+        this.playTone(now, 0.42, 'triangle', 174, 41, 0.85, 0.003);
+        this.playFilteredNoise(now, 0.45, 4700, 220, 'lowpass', 0.72, 0.003);
+        this.playTone(now + 0.036, 0.5, 'sine', 108, 36, 0.65);
+        this.playFilteredNoise(now + 0.07, 0.44, 270, 2450, 'bandpass', 0.55, 0.105);
+        break;
+      case 'volleyRise':
+        this.playFilteredNoise(now, 0.38, 215, 5600, 'bandpass', 0.67, 0.31);
+        for (let i = 0; i < 4; i++) {
+          this.playTone(now + 0.052 * i, 0.27, 'sine', 210 + 94 * i, 670 + 186 * i, 0.14, 0.05);
+        }
+        break;
+      case 'volleyThrow':
+        for (let i = 0; i < 5; i++) {
+          this.playFilteredNoise(now + 0.025 * i, 0.25, 4650 - i * 530, 221, 'bandpass', 0.53, 0.006);
+        }
+        this.playTone(now, 0.34, 'triangle', 615, 102, 0.35);
+        break;
+      case 'tailHit':
+        this.playFilteredNoise(now, 0.1, 5400, 980, 'bandpass', 0.68, 0.003);
+        this.playTone(now, 0.116, 'triangle', 283, 68, 0.39, 0.002);
+        break;
+      case 'tailStorm':
+        this.playTone(now, 0.53, 'triangle', 169, 42, 0.81, 0.002);
+        this.playFilteredNoise(now, 0.71, 5300, 240, 'lowpass', 0.73, 0.004);
+        this.playTone(now + 0.075, 0.64, 'sine', 105, 30, 0.71);
+        this.playFilteredNoise(now + 0.09, 0.72, 510, 7600, 'bandpass', 0.58, 0.21);
+        this.playFilteredNoise(now + 0.27, 0.6, 4600, 120, 'bandpass', 0.48, 0.04);
         break;
       case 'vortexHit':
         this.playTone(now, 0.33, 'triangle', 143, 35, 0.76, 0.002);

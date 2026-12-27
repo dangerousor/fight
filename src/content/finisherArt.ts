@@ -2,14 +2,14 @@ import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE, METEOR_FINISH, METEOR_START, TH
 import { getHitboxWorldRect } from '../engine/combat';
 import { fighterPalette } from '../engine/forms';
 import { contactLine, poseIndex } from '../engine/poses';
-import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, type FighterRuntime, type PoseTrack, type ProjectileEntity, type SuperCutInState, type VfxEntity } from '../engine/types';
+import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, MAX_ENERGY, type FighterRuntime, type PoseTrack, type ProjectileEntity, type SuperCutInState, type VfxEntity } from '../engine/types';
 import { drawFighterSprite } from './pixelPainter';
 import { drawShuriken, drawWindField } from './chakraArt';
 
 type Ink = CanvasRenderingContext2D;
 const TURN = 2 * Math.PI;
 
-function polygon(c: Ink, color: string, ...xy: number[]): void {
+export function polygon(c: Ink, color: string, ...xy: number[]): void {
   c.fillStyle = color;
   c.beginPath();
   c.moveTo(xy[0], xy[1]);
@@ -18,7 +18,7 @@ function polygon(c: Ink, color: string, ...xy: number[]): void {
   c.fill();
 }
 
-function ellipse(c: Ink, color: string, x: number, y: number, rx: number, ry: number, angle = 0, width = 0): void {
+export function ellipse(c: Ink, color: string, x: number, y: number, rx: number, ry: number, angle = 0, width = 0): void {
   c.beginPath();
   c.ellipse(x, y, rx, ry, angle, 0, TURN);
   if (width) {
@@ -31,7 +31,7 @@ function ellipse(c: Ink, color: string, x: number, y: number, rx: number, ry: nu
   }
 }
 
-function glint(c: Ink, x: number, y: number, r: number, color = '#fffde6'): void {
+export function glint(c: Ink, x: number, y: number, r: number, color = '#fffde6'): void {
   const t = r * 0.19;
   polygon(c, color, x, y - r, x + t, y - t, x + r, y, x + t, y + t,
     x, y + r, x - t, y + t, x - r, y, x - t, y - t);
@@ -82,7 +82,9 @@ function drawEye(c: Ink, f: FighterRuntime): void {
 export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntime, still: boolean,
   portrait: HTMLCanvasElement, atlas?: HTMLImageElement): void {
   const t = still ? 0.5 : 1 - cut.framesLeft / cut.maxFrames;
-  const p = fighterPalette(f.config, f.useAltPalette, f.moveAwakened);
+  const royal = f.currentMove?.ultimate === 'royalGetsuga';
+  const volley = f.currentMove?.ultimate === 'beastVolley';
+  const p = fighterPalette(f.config, f.useAltPalette, f.moveAwakened || royal || volley);
   const trim = p.auraSecondary;
   const mirrored = cut.slot === 1;
   const slide = 30 * (1 - Math.min(1, t * 4)) ** 3;
@@ -120,7 +122,7 @@ export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntim
     }
     if (atlas?.naturalWidth) {
       // Atlas rows: single / dual Zangetsu, base / Kurama, two Six Paths portraits.
-      const tile = blade ? Number(f.moveAwakened) : f.currentMove.id === 'burst' ? 3 :
+      const tile = blade ? Number(f.moveAwakened || royal) : volley ? 5 : f.currentMove.id === 'burst' ? 3 :
         !f.moveAwakened ? 2 : f.currentMove.id === 'super1' ? 4 : 5;
       const w = atlas.naturalWidth / 2, h = atlas.naturalHeight / 3;
       c.drawImage(atlas, tile % 2 * w, Math.floor(tile / 2) * h, w, h, -10, -10, 252, 136);
@@ -155,7 +157,9 @@ export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntim
   c.fillText(cut.moveName, 0, 66, 205);
   c.fillStyle = trim;
   c.font = 'bold 9px "PingFang SC", sans-serif';
-  const subtitle = f.currentMove?.track ? f.config.title : `${cut.fighterName}   /   ${f.moveAwakened ? '觉 醒 必 杀' : '超 必 杀'}`;
+  const full = f.currentMove?.energyCost === MAX_ENERGY && f.currentMove.id !== 'burst';
+  const subtitle = f.currentMove?.track ? `${f.config.title}${full ? '  /  三格超必杀' : ''}`
+    : `${cut.fighterName}   /   ${f.moveAwakened ? '觉 醒 必 杀' : '超 必 杀'}`;
   c.fillText(subtitle, 0, 98);
   c.restore();
 }

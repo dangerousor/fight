@@ -120,6 +120,12 @@ export type SfxId =
   | 'crossWave'
   | 'crossLock'
   | 'crossHit'
+  | 'shellShatter'
+  | 'skyCut'
+  | 'royalCharge'
+  | 'royalLaunch'
+  | 'royalCut'
+  | 'royalBreak'
   | 'spiralCharge'
   | 'windRise'
   | 'spiralHit'
@@ -128,6 +134,11 @@ export type SfxId =
   | 'vortexHit'
   | 'lavaBreak'
   | 'beastBreak'
+  | 'sageCrash'
+  | 'volleyRise'
+  | 'volleyThrow'
+  | 'tailHit'
+  | 'tailStorm'
   | 'palmSwing'
   | 'palmHit'
   | 'palmFinish'
@@ -200,6 +211,7 @@ export interface FighterPose {
   sheathed?: boolean;
   weapon?: { kind: 'kunai' | 'staff'; tip: Joint; offTip?: Joint };
   chakra?: { kind: 'rasengan' | ShurikenKind; center: Joint; radius: number };
+  finisher?: 'tensa' | 'innerBlade' | 'horn' | 'sage' | 'sixPaths';
   kurama?: boolean;
   seal?: boolean;
   wind: number;
@@ -217,6 +229,7 @@ export interface EchoStrike {
   travel: number;
   elevation: number;
   arc: number;
+  drop?: number;
 }
 
 export interface HitboxSpec {
@@ -245,14 +258,23 @@ export interface HitboxSpec {
 }
 
 export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'windBlade' | 'shockwave' | 'groundWave'
-  | 'ring' | 'shard' | 'crescent' | 'bladeWave' | 'blackGetsuga' | 'getsugaCross' | ShurikenKind | 'pulse' | 'pole';
+  | 'ring' | 'shard' | 'crescent' | 'bladeWave' | 'blackGetsuga' | 'getsugaCross' | ShurikenKind | 'pulse' | 'pole'
+  | 'royalGetsuga' | 'tailedShuriken';
+
+export interface VolleyArc {
+  index: number;
+  from: Joint;
+  to: Joint;
+  loft: number;
+  frames: number;
+}
 
 // Only a confirmed first hit can hold a projectile at the contact point.
 // The last hit uses the projectile's regular damage, launch and hitstop.
 export interface ContactHold {
   damage: number;
   hitstop: number;
-  sfx: 'crossLock' | 'windCut';
+  sfx: 'crossLock' | 'windCut' | 'royalCut';
 }
 
 export interface ProjectileSpawnSpec {
@@ -276,6 +298,7 @@ export interface ProjectileSpawnSpec {
   hitsRemaining: number;
   hitIntervalFrames: number;
   hold?: ContactHold;
+  volleyIndex?: number;
   colorPrimary: string;
   colorSecondary: string;
   launches?: boolean;
@@ -297,6 +320,10 @@ export type VfxKind =
   | 'crossRift'
   | 'spiralBurst'
   | 'windVortex'
+  | 'royalCut'
+  | 'skyRift'
+  | 'sageCrash'
+  | 'tailStorm'
   | 'blockSpark'
   | 'dashAfterimage'
   | 'dashRing'
@@ -337,8 +364,11 @@ export interface MoveDef {
   groundOnly?: boolean;
   energyCost: number;
   requiresFullEnergy?: boolean;
-  ultimate?: 'blinkBlast' | 'skyCore' | 'meteorRush' | 'spiralThrow' | 'technique';
+  ultimate?: 'blinkBlast' | 'skyCore' | 'meteorRush' | 'spiralThrow' | 'technique'
+    | 'tensa' | 'royalGetsuga' | 'sageRain' | 'beastVolley';
   aiRange?: number;
+  /** Aim at the opponent's original ground position, up to this range. */
+  targetRange?: number;
   echoRange?: number;
   superFreezeFrames?: number;
   superTheme?: FighterTheme;
@@ -496,6 +526,7 @@ export interface ProjectileEntity {
   hitCooldown: number;
   hold?: ContactHold;
   holding?: boolean;
+  volley?: VolleyArc;
   colorPrimary: string;
   colorSecondary: string;
   launches?: boolean;

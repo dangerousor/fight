@@ -1,3 +1,4 @@
+import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../engine/finishers';
 import type { FighterPalette } from '../../engine/types';
 import { blackMoonFrames, heavyBlade, splitBlade, unseal } from './bladeFrames';
 import { choreograph } from './choreography';
@@ -72,21 +73,28 @@ const longBlade = form('normal', {
       }),
     ],
   }),
-  superUp: skill('瞬步·三连斩', '挑起、拦空、重劈斩落', 51, {
-    aiRange: 88, velocityEvents: [step(3, 8), step(12, 4)],
+  superUp: skill('天锁斩月·破壳', '锁定脚下挑空，白色刀壳碎裂后纵斩贯空', 67, {
+    ultimate: 'tensa', targetRange: 260, superFreezeFrames: 26, showSkillBanner: false,
+    sfxEvents: [{ frame: 1, sfx: 'bladeSplit' }, { frame: SHELL_BREAK, sfx: 'shellShatter' }],
     hitboxes: [
-      hit(8, 55, 78, { launches: true, knockbackY: -5, knockbackX: 2 }),
-      hit(16, 40, 76, { knockbackX: -1, knockbackY: -2 }),
-      hit(24, 94, 120, { offsetY: -40, height: 75, knockdown: true, knockbackY: 15 }),
+      hit(TENSA_LIFT, 68, 82, {
+        offsetX: 0, offsetY: -58, width: 68, height: 116, launches: true, knockbackY: -8.2, knockbackX: 0.6,
+        hitstun: 30, hitstop: 6, sfx: 'bladeHit', sparkColor: '#99efff',
+      }),
+      hit(TENSA_SPLIT, 86, 192, {
+        offsetX: 0, offsetY: -99, width: 86, height: 198, knockdown: true, knockbackY: -10.8, knockbackX: 5.4,
+        hitstop: 12, sfx: 'skyCut', sparkColor: '#76dfff',
+      }),
     ],
   }),
-  superDown: skill('斩月·裂地', '重劈破防，再沿地面震开', 52, {
-    aiRange: 78, groundOnly: true, superArmor: true,
-    hitboxes: [
-      hit(14, 75, 130, { guardBreak: true, hitstun: 32, knockbackX: 2 }),
-      hit(25, 65, 144, { knockdown: true, knockbackX: 10 }),
-    ],
-    vfxEvents: [{ frame: 25, kind: 'groundCrack', offsetX: 64, offsetY: 0, color: steel, duration: 20, scale: 1.5 }],
+  superDown: skill('王虚的闪光 × 月牙天冲', '独角显现，虚闪融入巨型月牙，命中后裂开', 95, {
+    ultimate: 'royalGetsuga', groundOnly: true, aiRange: 620, superFreezeFrames: 32, showSkillBanner: false,
+    sfxEvents: [{ frame: 1, sfx: 'bladeSplit' }, { frame: 10, sfx: 'royalCharge' }],
+    projectiles: [shot('royalGetsuga', '#ff2148', ROYAL_RELEASE, 12, 206, {
+      width: 88, height: 136, lifeFrames: 65, hitsRemaining: 2, hitIntervalFrames: 8,
+      hold: { damage: 68, hitstop: 8, sfx: 'royalCut' }, impactSfx: 'royalBreak',
+      hitstop: 13, knockdown: true, knockbackX: 10, knockbackY: -9.2,
+    })],
   }),
 });
 

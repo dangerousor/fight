@@ -199,6 +199,18 @@ function head(g: FighterInk, p: FighterPalette, pose: FighterPose, awake: boolea
     face(pose.edge ? '#71371c' : awake ? '#ca5212' : '#1788d2', 2.7, 0, 4, 0.3, 4, 1.7, 2.8, 1.4);
     face(black, 3.2, 0.1, 3.8, 0.2, 3.7, 1.6, 3.2, 1.5);
     face(black, 2, 4, 4.8, 3.4, 4.6, 4.1, 3, 4.4);
+    if (pose.finisher === 'horn') {
+      face('#ebe7d9', -8, -5, -4, -8, -6, -11, 0, -9, 1, -11, 2, -6, -1, -1, -3, -4, -5, 2, -6, -5);
+      face(black, -0.3, -2, 2, -2, 2, 1, 3, 4, 0.6, 3, -1, 1, -3, 0, -1, 0.1, -1.3, -1);
+      face(black, 0.3, -5, 4, -7, 8, -12, 13, -18, 17, -25, 16, -16, 12, -10, 5, -3);
+      face('#ffeecf', 1, -5, 6, -9, 12, -16, 16.5, -23, 15, -16, 12, -11, 5, -4);
+      face(steel, 2, -4, 10, -12, 15, -19, 12, -11, 5, -4);
+      face('#ffbd34', 2, 0, 4, 0.3, 3, 1.6);
+    } else if (pose.finisher === 'sage') {
+      face('#e95019', -0.7, -1.6, 4.8, -1, 5, 2.4, 0.5, 2.1);
+      face('#fff082', 0.6, -0.5, 4.4, 0, 4, 1.8, 1.7, 1.7);
+      face(black, 1.8, 0.2, 4.4, 0.3, 4.1, 1.1, 2, 1);
+    }
     if (pose.weapon?.offTip) {
       face(black, 0, 3, 10, 3, 9, 1.4, 16, 4, 9, 6.6, 10, 4.7, 0, 4.4);
       face(steel, 1, 3.5, 8, 3.5, 7, 4.3, 1, 4.2);
@@ -296,6 +308,22 @@ function zangetsu(g: FighterInk, pose: FighterPose, hand: Joint, tip: Joint, sho
   const paint = at(g, ...hand, Math.atan2(dy, dx));
   const base = short ? -5 : pose.shortEdge ? -8 : -12;
   paint(black, base, -1.4, 5, -1.4, 5, 1.4, base, 1.4);
+  if (pose.finisher === 'tensa' || pose.finisher === 'innerBlade') {
+    paint(white, base, -0.8, 4, -0.8, 4, 0.8, base, 0.8);
+    paint('#070718', 1, -6, length, -4, length - 10, 4, 3, 5, 0, 2);
+    paint(steel, 1, 4, length - 9, 1, length, -4, length - 9, 4, 3, 5);
+    if (pose.finisher === 'tensa') {
+      paint(white, 1, -7, length, -4, length - 7, -2, 4, -3, 7, 2, length - 8, 1, length, -4,
+        length - 7, 5, 3, 7, -1, 3);
+      paint('#a4d9ff', 3, 6, length - 8, 3, length - 7, 5, 3, 7);
+      for (let i = 1; i < 10; i++) {
+        const x = base + (length + 4) * i / 10;
+        paint(black, x - 3, -7, x + 3, -7, x + 3, -5, x - 3, -5);
+        paint(steel, x - 1, -6.6, x + 1, -6.6, x + 1, -5.4, x - 1, -5.4);
+      }
+    }
+    return;
+  }
   if (!pose.shortEdge) {
     paint('#363643', base, -0.9, 4, -0.9, 4, 0.7, base, 0.7);
     paint(steel, base, -1.4, base + 1, -1.4, base + 1, 1.4, base, 1.4);
@@ -349,7 +377,7 @@ function truthOrbs(g: FighterInk, pose: FighterPose, p: FighterPalette) {
 export function renderPose(pose: FighterPose, p: FighterPalette, awake: boolean, echo: boolean): HTMLCanvasElement {
   const tips = [pose.edge, pose.shortEdge, pose.weapon?.tip, pose.weapon?.offTip].filter((v): v is Joint => !!v);
   const left = Math.min(-46, ...tips.map(([x]) => Math.floor(x) - 6));
-  const top = Math.min(-65, ...tips.map(([, y]) => Math.floor(y) - 6));
+  const top = Math.min(pose.finisher === 'horn' ? -74 : -65, ...tips.map(([, y]) => Math.floor(y) - 6));
   const right = Math.max(42, ...tips.map(([x]) => Math.ceil(x) + 6));
   const bottom = Math.max(8, ...tips.map(([, y]) => Math.ceil(y) + 6));
   const g = new FighterInk(-left, -top, right - left, bottom - top, 3);

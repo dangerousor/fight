@@ -1,4 +1,4 @@
-import { BLINK_FRAME, CORE_IMPACT, GRAB_END, THROW_IMPACT, skyCore, spiralPose } from './finishers';
+import { BLINK_FRAME, CORE_IMPACT, GRAB_END, THROW_IMPACT, skyCore, spiralPose, volleyArc, volleyPoint } from './finishers';
 import { awakenedPose, followFrame, nextMove, requiredEnergy } from './forms';
 import { getInputDirection, trackMotion } from './input';
 import { echoActor } from './poses';
@@ -187,7 +187,8 @@ export function getFighterHurtbox(f: FighterRuntime): Rect {
 
 export function getHitboxWorldRect(f: FighterRuntime, hb: HitboxSpec): Rect {
   const echo = echoActor(f, hb);
-  const origin = echo ?? (f.currentMove?.ultimate === 'skyCore' ? skyCore(f) : f);
+  const kind = f.currentMove?.ultimate;
+  const origin = echo ?? (kind === 'skyCore' ? skyCore(f) : kind === 'tensa' && f.target ? f.target : f);
   const cx = origin.x + (echo?.facing ?? f.facing) * hb.offsetX;
   const cy = origin.y + hb.offsetY;
   return {
@@ -208,9 +209,13 @@ export function getProjectileRect(p: ProjectileEntity): Rect {
       h: p.height,
     };
   }
+  // After contact the crescent's leading edge, not its centre, rests on the cut.
+  const pinned = p.kind === 'royalGetsuga' && p.holding;
+  const cx = pinned ? p.x - p.facing * p.width / 2 : p.x;
+  const cy = pinned ? Math.min(p.y, GROUND_Y - p.height / 2) : p.y;
   return {
-    x: p.x - p.width / 2,
-    y: p.y - p.height / 2,
+    x: cx - p.width / 2,
+    y: cy - p.height / 2,
     w: p.width,
     h: p.height,
   };
@@ -304,8 +309,9 @@ function spawnProjectileFromSpec(
   spec: ProjectileSpawnSpec,
   events: CombatEvent[]
 ): void {
-  const x = originX + facing * spec.offsetX;
-  const y = originY + spec.offsetY;
+  const volley = spec.volleyIndex === undefined ? undefined : volleyArc(state.fighters[ownerSlot], spec);
+  const x = volley ? volley.from[0] : originX + facing * spec.offsetX;
+  const y = volley ? volley.from[1] : originY + spec.offsetY;
   state.projectiles.push({
     id: state.nextEntityId++,
     ownerSlot,
@@ -313,10 +319,11 @@ function spawnProjectileFromSpec(
     burstActive: sourceMove === null ? state.fighters[ownerSlot].burstFrames > 0 : state.fighters[ownerSlot].moveAwakened,
     returnFrame: spec.returnFrame,
     kind: spec.kind,
+    volley,
     impactSfx: spec.impactSfx,
     x,
     y,
-    vx: facing * spec.vx,
+    vx: volley ? (volley.to[0] - x) / volley.frames : facing * spec.vx,
     vy: spec.vy,
     facing: spec.vx < 0 ? (facing === 1 ? -1 : 1) : facing,
     width: spec.width,
@@ -376,11 +383,12 @@ function startMove(
   fighter.target = move.ultimate === 'blinkBlast' || move.ultimate === 'skyCore'
     ? { x: opponent.x, y: opponent.y }
     : undefined;
-  if (move.echoRange !== undefined) {
-    const distance = Math.min(Math.abs(opponent.x - fighter.x), move.echoRange);
+  const range = move.targetRange ?? move.echoRange;
+  if (range !== undefined) {
+    const distance = Math.min(Math.abs(opponent.x - fighter.x), range);
     fighter.target = {
       x: fighter.x + fighter.facing * distance,
-      y: move.airOnly ? Math.min(GROUND_Y, fighter.y + 36) : fighter.y,
+      y: move.targetRange !== undefined ? GROUND_Y : move.airOnly ? Math.min(GROUND_Y, fighter.y + 36) : fighter.y,
     };
   }
   fighter.waveFollow = undefined;
@@ -1260,7 +1268,8 @@ function applyHitToDefender(
   const impact = impactArt[params.sfx];
   const strength = impact ? Math.min(6, params.hitstop * 0.57) : params.damage >= 40 ? 6 : params.damage >= 24 ? 3.5 : 2;
   addShake(state, Math.max(4, params.hitstop + 2), strength);
-  const tail = impact === 'moonBurst' || impact === 'windVortex' || impact === 'crossRift' ? 23 : 11;
+  const large = impact === 'skyRift' || impact === 'tailStorm' || impact === 'sageCrash';
+  const tail = large ? 41 : impact === 'moonBurst' || impact === 'windVortex' || impact === 'crossRift' ? 23 : 11;
   spawnVfx(
     state,
     impact ?? (params.damage >= 45 ? 'explosion' : 'hitSpark'),
@@ -1286,6 +1295,8 @@ const impactArt: Partial<Record<SfxId, VfxKind>> = {
   moonHit: 'moonBurst', moonBreak: 'moonBurst', crossLock: 'edgeSpark', crossHit: 'crossRift',
   spiralHit: 'spiralBurst', windCut: 'windCut', vortexHit: 'windVortex',
   lavaBreak: 'windVortex', beastBreak: 'windVortex',
+  skyCut: 'edgeSpark', royalCut: 'royalCut', royalBreak: 'skyRift',
+  sageCrash: 'sageCrash', tailHit: 'windCut', tailStorm: 'tailStorm',
 };
 
 function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void {
@@ -1309,7 +1320,8 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
 
       const hitRect = getHitboxWorldRect(attacker, hb);
       if (defender.invulnFrames === 0 && rectsOverlap(hitRect, hurtRect)) {
-        const dir = echoActor(attacker, hb)?.facing ?? attacker.facing;
+        // A vertical plunge is guarded from the caster's side, even when the clone faces inward.
+        const dir = hb.echo?.drop ? attacker.facing : echoActor(attacker, hb)?.facing ?? attacker.facing;
         attacker.moveHitIds.add(hb.id);
         const connected = applyHitToDefender(
           state,
@@ -1340,7 +1352,9 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
         );
         if (connected) {
           attacker.moveConnected = true;
-          if (move.ultimate === 'spiralThrow' && hb.endFrame === GRAB_END) {
+          if (hb.echo?.drop && !defender.grounded && defender.state === 'hurt') {
+            defender.vy = hb.knockbackY;
+          } else if (move.ultimate === 'spiralThrow' && hb.endFrame === GRAB_END) {
             attacker.stateFrame = GRAB_END;
             attacker.vx = 0;
             attacker.target = {
@@ -1392,7 +1406,10 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
     const owner = state.fighters[p.ownerSlot];
     const defender = state.fighters[p.ownerSlot === 0 ? 1 : 0];
 
-    if (p.anchoredToOwner) {
+    if (p.volley) {
+      // On release the projectile is still in its thrower's palm. The last live tick is the marked landing.
+      [p.x, p.y] = volleyPoint(p.volley, p.maxLife - p.life);
+    } else if (p.anchoredToOwner) {
       p.x = owner.x + owner.facing * p.anchorOffsetX;
       p.y = owner.y + p.anchorOffsetY;
       p.facing = owner.facing;
@@ -1417,7 +1434,7 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
     p.life -= 1;
     if (p.hitCooldown > 0) p.hitCooldown -= 1;
 
-    const expiredCombo = state.phase !== 'fighting' && (p.hold !== undefined || p.kind === 'blackGetsuga');
+    const expiredCombo = state.phase !== 'fighting' && (p.hold !== undefined || p.volley !== undefined || p.kind === 'blackGetsuga');
     if (expiredCombo || p.life <= 0 || p.x < -120 || p.x > WORLD_WIDTH + 120 || p.y < -120 || p.y > GROUND_Y + 60) {
       state.projectiles.splice(i, 1);
       continue;

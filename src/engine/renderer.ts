@@ -1,10 +1,11 @@
 import { drawChakraCloak, drawHeldChakra, drawSmoke, drawVortex } from '../content/chakraArt';
+import { drawDuelImpact, drawDuelShot, drawDuelSuper, drawRoyalCharge } from '../content/duelSupers';
 import { windAssist } from '../content/fighters/kiteFrames';
 import { drawBladeBurst, drawFinisher, drawTrace, drawUltimateIntro, drawWeaponShot } from '../content/finisherArt';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
 import { assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
-import { CORE_IMPACT, spiralPose } from './finishers';
+import { CORE_IMPACT, ROYAL_RELEASE, TENSA_LIFT, TENSA_SPLIT, VOLLEY_CLONES, spiralPose, volleyClone } from './finishers';
 import { awakenedPose, fighterPalette } from './forms';
 import { controlKeys } from './input';
 import { echoActor, poseIndex } from './poses';
@@ -35,7 +36,23 @@ function behindFighters(v: VfxEntity): boolean {
   // Keep the silhouette visible through impact freezes and ground eruptions.
   return v.kind === 'dashAfterimage' || v.kind === 'groundCrack' || v.kind === 'dust' ||
     v.kind === 'flamePillar' || v.kind === 'explosion' || v.kind === 'windVortex' || v.kind === 'crossRift' ||
-    v.kind === 'moonBurst';
+    v.kind === 'moonBurst' || v.kind === 'skyRift' || v.kind === 'sageCrash' || v.kind === 'tailStorm';
+}
+
+function activeSuperTheme(state: MatchState) {
+  if (state.superCutIn.active) return state.superCutIn.theme;
+  const caster = state.fighters.find((f) => f.currentMove?.ultimate);
+  if (caster) return caster.config.theme;
+  // The blast can still be visible after the thrower recovers.
+  for (const shot of state.projectiles) {
+    if (shot.kind === 'beastShuriken' || shot.volley) return 'kite';
+    if (shot.kind === 'royalGetsuga') return 'blade';
+  }
+  for (const effect of state.vfx) {
+    if (effect.kind === 'tailStorm') return 'kite';
+    if (effect.kind === 'skyRift') return 'blade';
+  }
+  return null;
 }
 
 function overlayRow(state: MatchState, cam: StageCamera, left: number, width: number, rows: number[]): number {
@@ -60,6 +77,26 @@ export function frameFighters(fighters: MatchState['fighters'], previous?: Stage
   };
   let top = Math.min(a.y - headroom(a), b.y - headroom(b));
   for (const fighter of fighters) {
+    const ultimate = fighter.currentMove?.ultimate;
+    if (fighter.target && fighter.currentMove?.targetRange) {
+      left = Math.min(left, fighter.target.x - 48);
+      right = Math.max(right, fighter.target.x + 48);
+    }
+    if (ultimate === 'tensa') {
+      const opening = clamp((fighter.stateFrame - TENSA_LIFT) / (TENSA_SPLIT - TENSA_LIFT), 0, 1);
+      top = Math.min(top, GROUND_Y - 122 - opening * 80);
+    } else if (ultimate === 'royalGetsuga') {
+      top = Math.min(top, GROUND_Y - 108 - clamp(fighter.stateFrame - ROYAL_RELEASE + 15, 0, 15) * 2.8);
+    } else if (ultimate === 'beastVolley' && fighter.target) {
+      for (const index of [0, VOLLEY_CLONES - 1]) {
+        const clone = volleyClone(fighter, index);
+        left = Math.min(left, clone.x - 39);
+        right = Math.max(right, clone.x + 39);
+      }
+      top = Math.min(top, GROUND_Y - 188);
+    } else if (ultimate === 'sageRain') {
+      top = Math.min(top, GROUND_Y - 190);
+    }
     for (const hit of fighter.currentMove?.hitboxes ?? []) {
       const echo = echoActor(fighter, hit);
       if (!echo) continue;
@@ -132,10 +169,7 @@ export class PixelRenderer {
       zoom: this.cam.zoom,
     };
 
-    const superTheme = state.superCutIn.active
-      ? state.superCutIn.theme
-      : state.fighters.find((f) => f.currentMove?.ultimate)?.config.theme ??
-        (state.projectiles.some((p) => p.kind === 'beastShuriken') ? 'kite' : null);
+    const superTheme = activeSuperTheme(state);
 
     // 1) Parallax stage
     renderMartialArenaStage(ctx, camWithShake, state.frameCount, superTheme);
@@ -158,7 +192,12 @@ export class PixelRenderer {
     }
 
     for (const f of state.fighters) {
-      drawFinisher(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion);
+      const move = f.currentMove;
+      if (move?.track && move.ultimate && move.ultimate !== 'technique') {
+        drawDuelSuper(ctx, f, this.sprites, this.reducedMotion);
+      } else {
+        drawFinisher(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion);
+      }
       this.drawEchoes(ctx, f);
     }
 
@@ -255,6 +294,10 @@ export class PixelRenderer {
       ctx.fillRect(x - 10, GROUND_Y - 1, 20, 2);
       ctx.translate(Math.round(x), Math.round(y));
       ctx.scale(facing, 1);
+      if (hit.echo?.drop && !this.reducedMotion && f.stateFrame >= hit.startFrame && f.stateFrame <= hit.endFrame) {
+        ctx.fillStyle = 'rgba(123,235,255,0.47)';
+        for (let i = 0; i < 6; i++) ctx.fillRect(-14 + i * 9, -57 - (i * 17) % 23, 1.3, 43);
+      }
       drawTrace(ctx, track, f.stateFrame, color, this.reducedMotion);
       ctx.globalAlpha = Math.min(0.96, (age + 1) / 3, remaining / 4);
       drawFighterSprite(ctx, sprite);
@@ -313,6 +356,7 @@ export class PixelRenderer {
     const track = f.currentMove?.track;
     if (track) {
       const [, pose, part] = track[poseIndex(track, f.stateFrame)];
+      if (pose.finisher === 'horn') drawRoyalCharge(ctx, pose, f.stateFrame, this.reducedMotion);
       if (part !== 'chakra' || pose.chakra?.kind === 'rasengan') {
         drawHeldChakra(ctx, pose, f.stateFrame, this.reducedMotion, f.vx * f.facing > 1);
       }
@@ -428,7 +472,9 @@ export class PixelRenderer {
 
   private drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileEntity, frameCount: number): void {
     ctx.save();
-    if (p.kind === 'beam') {
+    if (p.kind === 'royalGetsuga' || p.volley) {
+      drawDuelShot(ctx, p, this.reducedMotion);
+    } else if (p.kind === 'beam') {
       const rect = getProjectileRect(p);
       const pulse = Math.sin(frameCount * 0.7) * 3;
       const outerH = p.height + pulse;
@@ -591,6 +637,12 @@ export class PixelRenderer {
         ctx.stroke();
         break;
       }
+      case 'skyRift':
+      case 'royalCut':
+      case 'sageCrash':
+      case 'tailStorm':
+        drawDuelImpact(ctx, v, this.reducedMotion);
+        break;
       case 'windVortex':
       case 'windCut':
       case 'spiralBurst': {

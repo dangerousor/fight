@@ -1,6 +1,7 @@
+import { VOLLEY_CAST, VOLLEY_RELEASE } from '../../engine/finishers';
 import type { FighterPalette, HitboxSpec } from '../../engine/types';
 import { choreograph } from './choreography';
-import { echoStrike, shurikenRelease, swiftPalm, twinPalm, unfold } from './kiteFrames';
+import { echoStrike, sageDive, shurikenRelease, swiftPalm, tailBlades, twinPalm, unfold, volleyPoses } from './kiteFrames';
 import { fighter, form, hit, shot, skill, step } from './kit';
 
 const paletteP1: FighterPalette = {
@@ -72,16 +73,30 @@ const swift = form('normal', {
       width: 50, height: 36, hitstop: 9, knockdown: true, knockbackX: 8, knockbackY: -6,
     })],
   }),
-  superUp: skill('鸣人连弹', '本体挑起，分身空中追打，最后砸落', 52, {
-    echoRange: 55, velocityEvents: [step(2, 6), step(6, 0)], hitboxes: [
-      hit(6, 29, 74, { knockbackY: -7, knockbackX: 0.5 }), echo(14, 'rise', 60, false, 29, { knockbackX: 0.5, knockbackY: -5 }),
-      echo(22, 'heel', 60, false, 49, { knockbackX: 0.5 }), echo(30, 'dive', 78, false, 60, { knockdown: true, knockbackY: 14 }),
-    ],
+  superUp: skill('仙法·超大玉螺旋多连丸', '分身携巨丸从上方轮番压下，封住落点', 76, {
+    ultimate: 'sageRain', targetRange: 280, superFreezeFrames: 26, showSkillBanner: false,
+    sfxEvents: [{ frame: 2, sfx: 'spiralCharge' }, { frame: 42, sfx: 'windRise' }],
+    hitboxes: [13, 24, 35, 47].map((frame, i) => hit(frame, 32, [50, 48, 59, 125][i], {
+      endFrame: frame + 8, echo: sageDive(frame, i % 2 === 1, [22, 25, 27, 36][i]),
+      knockbackX: i === 3 ? 7 : 0.22, knockbackY: i === 3 ? 14 : 5, knockdown: i === 3,
+      hitstop: i === 3 ? 11 : 4, sfx: i === 3 ? 'sageCrash' : 'spiralHit',
+    })),
   }),
-  superDown: skill('多重影分身之术', '四名分身围攻，最后以大玉螺旋丸破防', 52, {
-    groundOnly: true, echoRange: 148, hitboxes: [
-      echo(9, 'sweep', 61, false, 0, { knockbackX: 0.7 }), echo(17, 'push', 59, false, 0, { knockbackX: 0.7 }),
-      echo(25, 'heel', 61, false, 0, { knockbackX: 0.7 }), echo(33, 'giant', 88, false, 4, { guardBreak: true, knockdown: true }),
+  superDown: skill('仙法·超尾兽螺旋手里剑', '八个分身齐投，本体第九枚引爆风柱', VOLLEY_RELEASE + 53, {
+    ultimate: 'beastVolley', groundOnly: true, targetRange: 440, superFreezeFrames: 32, showSkillBanner: false,
+    sfxEvents: [{ frame: 9, sfx: 'echoBurst' }, { frame: VOLLEY_CAST - 22, sfx: 'volleyRise' },
+      { frame: VOLLEY_CAST, sfx: 'volleyThrow' }],
+    projectiles: [
+      ...tailBlades.map(([color, rim, delay, flight], index) =>
+        shot('tailedShuriken', color, VOLLEY_CAST + delay, 0, 22, {
+          volleyIndex: index, lifeFrames: flight + 2, width: 44, height: 30, colorSecondary: rim,
+          offsetX: volleyPoses.cast.hand[0] + 7, offsetY: volleyPoses.cast.hand[1] - 3,
+          knockbackX: 0.22, hitstop: 2, chipDamage: 2, sfx: undefined, impactSfx: 'tailHit',
+        })),
+      shot('tailedShuriken', '#39cdff', VOLLEY_RELEASE, 0, 218, {
+        volleyIndex: tailBlades.length, lifeFrames: 35, width: 70, height: 44, chipDamage: 20,
+        hitstop: 13, knockdown: true, knockbackX: 8.5, knockbackY: -10, sfx: 'shurikenThrow', impactSfx: 'tailStorm',
+      }),
     ],
   }),
 });

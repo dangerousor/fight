@@ -39,10 +39,12 @@ export function echoActor(f: FighterRuntime, hit: HitboxSpec) {
   const run = Math.min(1, age / (hit.startFrame - echo.track[0][0]));
   const rearSpace = f.facing > 0 ? STAGE_RIGHT - f.target.x : f.target.x - STAGE_LEFT;
   const facing: Facing = echo.reverse && rearSpace >= 24 ? (f.facing === 1 ? -1 : 1) : f.facing;
-  const gap = 24 + (1 - run) * echo.travel;
+  const fall = Math.min(1, Math.max(0, (f.stateFrame - hit.startFrame) / Math.max(1, hit.endFrame - hit.startFrame)));
+  const gap = echo.drop ? hit.offsetX + (1 - fall) * echo.travel : 24 + (1 - run) * echo.travel;
+  const height = echo.drop ? echo.drop * (1 - fall ** 2) - (1 - run) ** 2 * 37 : Math.sin(run * Math.PI) * echo.arc;
   return {
     x: Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, f.target.x - facing * gap)),
-    y: f.target.y - echo.elevation - Math.sin(run * Math.PI) * echo.arc,
+    y: f.target.y - echo.elevation - height,
     facing,
     age,
     remaining,
