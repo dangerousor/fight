@@ -25,6 +25,8 @@ export type GameMode = 'ai' | 'pvp' | 'training';
 export type AiDifficulty = 'easy' | 'normal' | 'hard';
 export type ControlLayoutId = 'classic' | 'compact';
 
+export const LIGHT_CHAIN = ['light1', 'light2', 'light3', 'light4', 'light5'] as const;
+
 export type FighterAnimKey =
   | 'idle'
   | 'run'
@@ -34,11 +36,7 @@ export type FighterAnimKey =
   | 'hurt'
   | 'knockdown'
   | 'dash'
-  | 'light1'
-  | 'light2'
-  | 'light3'
-  | 'light4'
-  | 'light5'
+  | typeof LIGHT_CHAIN[number]
   | 'drive'
   | 'cross'
   | 'upAttack'
@@ -75,11 +73,7 @@ export type FighterStateKind =
   | 'defeat';
 
 export type MoveId =
-  | 'light1'
-  | 'light2'
-  | 'light3'
-  | 'light4'
-  | 'light5'
+  | typeof LIGHT_CHAIN[number]
   | 'drive'
   | 'cross'
   | 'upAttack'
@@ -253,6 +247,7 @@ export interface HitboxSpec {
   knockdown?: boolean;
   guardBreak?: boolean;
   sfx: SfxId;
+  impact?: ImpactKind;
   sparkColor?: string;
   echo?: EchoStrike;
 }
@@ -274,7 +269,8 @@ export interface VolleyArc {
 export interface ContactHold {
   damage: number;
   hitstop: number;
-  sfx: 'crossLock' | 'windCut' | 'royalCut';
+  sfx: SfxId;
+  impact: ImpactKind;
 }
 
 export interface ProjectileSpawnSpec {
@@ -309,10 +305,10 @@ export interface ProjectileSpawnSpec {
   returnFrame?: number;
   sfx?: SfxId;
   impactSfx?: SfxId;
+  impact?: ImpactKind;
 }
 
-export type VfxKind =
-  | 'hitSpark'
+export type ImpactKind =
   | 'edgeSpark'
   | 'palmSpark'
   | 'moonBurst'
@@ -323,7 +319,11 @@ export type VfxKind =
   | 'royalCut'
   | 'skyRift'
   | 'sageCrash'
-  | 'tailStorm'
+  | 'tailStorm';
+
+export type VfxKind =
+  | ImpactKind
+  | 'hitSpark'
   | 'blockSpark'
   | 'dashAfterimage'
   | 'dashRing'
@@ -352,6 +352,12 @@ export interface VelocityEvent {
   vx?: number;
   vy?: number;
   relativeFacing?: boolean;
+}
+
+export interface SoundCue {
+  frame: number;
+  sfx: SfxId;
+  charge?: boolean;
 }
 
 export interface MoveDef {
@@ -387,7 +393,7 @@ export interface MoveDef {
   hitboxes: HitboxSpec[];
   projectiles?: ProjectileSpawnSpec[];
   vfxEvents?: VfxSpawnSpec[];
-  sfxEvents?: Array<{ frame: number; sfx: SfxId }>;
+  sfxEvents?: SoundCue[];
   activatesBurstFrames?: number;
 }
 
@@ -434,7 +440,7 @@ export interface FighterConfig extends FighterForm {
   moves: Record<MoveId, MoveDef>;
   moveListSummary: Record<GuideMoveId, string>;
   awakened: FighterForm;
-  externalSpriteUrl?: string;
+  burstEffect?: VfxKind;
 }
 
 export interface AssistConfig {
@@ -504,6 +510,7 @@ export interface ProjectileEntity {
   returnFrame?: number;
   kind: ProjectileKind;
   impactSfx?: SfxId;
+  impact?: ImpactKind;
   x: number;
   y: number;
   vx: number;
@@ -561,6 +568,7 @@ export interface VfxEntity {
   duration: number;
   scale: number;
   impact?: {
+    ownerSlot: PlayerSlot;
     stop: number;
     projectile?: ProjectileKind;
     rising: boolean;
@@ -595,15 +603,19 @@ export interface SuperCutInState {
 
 export type RoundPhase = 'intro' | 'fighting' | 'ko_slowmo' | 'round_end' | 'match_over';
 
-export interface CombatEvent {
-  type: 'sfx' | 'cancelCharge' | 'round_start' | 'fight' | 'ko' | 'match_end';
+export type CombatEvent = {
   sfx?: SfxId;
+  charge?: boolean;
   pan?: number;
   slot?: PlayerSlot;
   fighterId?: string;
   roundNumber?: number;
   winnerSlot?: PlayerSlot | null;
-}
+} & (
+  | { type: 'sfx' | 'cancelCharge' | 'round_start' | 'fight' | 'ko' | 'match_end' }
+  | { type: 'release'; slot: PlayerSlot; kind: ProjectileKind }
+  | { type: 'contact'; slot: PlayerSlot; outcome: 'hit' | 'block' | 'break'; damage: number; hitstop: number }
+);
 
 export interface MatchState {
   mode: GameMode;

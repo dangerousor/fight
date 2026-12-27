@@ -1,5 +1,6 @@
-import type { FighterPalette } from '../../engine/types';
-import { fighter, form, hit, shot, skill, step } from './kit';
+import type { FighterPalette } from '../../../engine/types';
+import { fighter, form, hit, shot, skill, step } from '../kit';
+import { art } from './art';
 
 const paletteP1: FighterPalette = {
   skin: '#f9bd8d', skinShadow: '#b7574a', hair: '#431c48', hairHighlight: '#ba4871',
@@ -101,9 +102,12 @@ const echo = form('awakened', {
 
 export const MINGLV_CONFIG = fighter({
   id: 'minglv', name: '鸣律', title: '鼓刃舞者', theme: 'chime',
+  burstEffect: 'dashRing',
   archetype: '滑步连斩 · 错拍回响', description: '用铜环弧刀稳步进攻。刀背张开后，回响会迟一拍追上。',
   maxHp: 990, walkSpeed: 3.35, jumpVelocity: -11.1, doubleJumpVelocity: -9.5,
   dashSpeed: 10, dashFrames: 10, hurtboxWidth: 25, hurtboxHeight: 48,
   paletteP1, burstPalette,
   paletteP2: { ...paletteP1, outfitPrimary: '#7cd9f1', outfitShadow: '#146580', outfitSecondary: '#1d3351', accent: '#beffca' },
 }, steady, echo, '破拍', '刀环张开，回响延时补击');
+
+export const MINGLV = { config: MINGLV_CONFIG, art };

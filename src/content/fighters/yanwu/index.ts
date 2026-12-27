@@ -1,7 +1,8 @@
-import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE } from '../../engine/finishers';
-import { BURST_FRAMES, WORLD_WIDTH, type FighterConfig } from '../../engine/types';
-import { form, hit, shot, skill, step } from './kit';
-import { comboLinks } from './links';
+import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE } from '../../../engine/finishers';
+import { BURST_FRAMES, WORLD_WIDTH, type FighterConfig } from '../../../engine/types';
+import { form, hit, shot, skill, step } from '../kit';
+import { comboLinks } from '../links';
+import { art } from './art';
 
 const gold = '#ffca38';
 const goldenFlame = form('awakened', {
@@ -66,6 +67,7 @@ export const YANWU_CONFIG: FighterConfig = {
   archetype: '爆发气功 · 刚猛连段',
   description: '用气弹开路，闪身贴近轰击。凝出焰甲后可连发双焰，爆步追打。',
   theme: 'flame',
+  burstEffect: 'flamePillar',
   awakened: goldenFlame,
   maxHp: 1000,
   walkSpeed: 3.15,
@@ -146,7 +148,14 @@ export const YANWU_CONFIG: FighterConfig = {
     burst: '焰甲展开，双焰与爆步连打',
   },
   moves: {
-    ...comboLinks('flame'),
+    ...comboLinks({
+      color: '#ff8c37', glow: '#ffef99', projectile: 'orb', impact: 'flamePillar',
+      reach: 0, stride: 0, speed: 7.4, fourth: 36, fifth: 70,
+      names: {
+        light4: '横身撞膝', light5: '焰轮踢', drive: '进步双打', cross: '闪步回肘', airFollow: '凌空追拳', airSpike: '重锤落地',
+        waveRise: '升空追炎', waveSkim: '地走炎波', waveRush: '踏波冲拳', waveRetreat: '退步双炎',
+      },
+    }),
     light1: {
       id: 'light1',
       displayName: '烈焰直拳',
@@ -524,7 +533,7 @@ export const YANWU_CONFIG: FighterConfig = {
       energyCost: 0,
       showSkillBanner: true,
       velocityEvents: [{ frame: 10, vx: 7.5 }],
-      sfxEvents: [{ frame: 2, sfx: 'charge' }, { frame: 12, sfx: 'swingHeavy' }],
+      sfxEvents: [{ frame: 2, sfx: 'charge', charge: true }, { frame: 12, sfx: 'swingHeavy' }],
       vfxEvents: [
         { frame: 2, kind: 'chargeVortex', offsetX: 0, offsetY: -21, color: '#f97316', duration: 10 },
         { frame: 12, kind: 'flamePillar', offsetX: 32, offsetY: -24, color: '#ea580c', secondaryColor: '#fde047', duration: 15 },
@@ -583,7 +592,7 @@ export const YANWU_CONFIG: FighterConfig = {
       invulnStart: 1,
       invulnEnd: 16,
       sfxEvents: [
-        { frame: 2, sfx: 'charge' },
+        { frame: 2, sfx: 'charge', charge: true },
         { frame: 15, sfx: 'beamFire' },
       ],
       vfxEvents: [
@@ -635,7 +644,7 @@ export const YANWU_CONFIG: FighterConfig = {
       invulnStart: 8,
       invulnEnd: BLINK_FRAME + 2,
       sfxEvents: [
-        { frame: 1, sfx: 'charge' }, { frame: BLINK_FRAME, sfx: 'dash' }, { frame: 16, sfx: 'beamFire' },
+        { frame: 1, sfx: 'charge', charge: true }, { frame: BLINK_FRAME, sfx: 'dash' }, { frame: 16, sfx: 'beamFire' },
       ],
       vfxEvents: [
         { frame: 2, kind: 'chargeVortex', offsetX: -6, offsetY: -20, color: '#60eaff', duration: 10 },
@@ -662,7 +671,7 @@ export const YANWU_CONFIG: FighterConfig = {
       showSkillBanner: true,
       invulnStart: 1,
       invulnEnd: 9,
-      sfxEvents: [{ frame: 2, sfx: 'charge' }, { frame: CORE_RELEASE, sfx: 'kiBlast' }, { frame: CORE_IMPACT, sfx: 'cometImpact' }],
+      sfxEvents: [{ frame: 2, sfx: 'charge', charge: true }, { frame: CORE_RELEASE, sfx: 'kiBlast' }, { frame: CORE_IMPACT, sfx: 'cometImpact' }],
       hitboxes: [
         {
           id: 'fallingCore', startFrame: CORE_RELEASE, endFrame: CORE_IMPACT - 1, offsetX: 0, offsetY: 0, width: 56, height: 56,
@@ -728,3 +737,5 @@ export const YANWU_CONFIG: FighterConfig = {
     },
   },
 };
+
+export const YANWU = { config: YANWU_CONFIG, art };

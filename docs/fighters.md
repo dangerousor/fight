@@ -16,13 +16,13 @@
 
 | 主战与代码 ID | 参考人物与时期 | 原作招式或战术 | 游戏里试哪招、看哪里 |
 |---|---|---|---|
-| **炎武** [`yanwu`](../src/content/fighters/yanwu.ts) | 《龙珠》[孙悟空（卡卡罗特）](https://en.dragon-ball-official.com/news/01_140.html) | 参考：龟派气功、瞬间移动 | 常态 `I`「烈焰冲击波」原地蓄气发射，`W+I`「瞬空烈破」则先闪到对手身后再轰击。 |
-| **星铠** [`xingkai`](../src/content/fighters/xingkai.ts) | 《圣斗士星矢》[天马座星矢](https://www.toei-anim.co.jp/sp/seiya/character/seiya.html) | 参考：天马流星拳、天马彗星拳 | 常态 `W+I`「流星贯空拳」：前十击是密集拳路，最后合成一记贯穿重拳。 |
-| **曜垒** [`yaolei`](../src/content/fighters/yaolei.ts) | 《奥特曼》（1966）[初代奥特曼](https://tsuburaya-prod.com/heroes/ultraman) | 参考：斯派修姆光线 | 常态 `S+I`「日冕贯城」：先聚能，再沿一条直线持续照射。 |
-| **折锋** [`zhefeng`](../src/content/fighters/zhefeng.ts) | 《BLEACH 千年血战篇》[黑崎一护](https://bleach-anime.com/en/story/?id=28)（无形帝国篇） | 斩月、月牙天冲、月牙十字冲、王虚的闪光 | 常态 `U` 挥出金色月牙，`S+I` 将虚闪融入月牙；觉醒后 `U` 先横划、再纵劈，合成十字。 |
-| **纸鸢** [`zhiyuan`](../src/content/fighters/zhiyuan.ts) | 《火影忍者疾风传》[漩涡鸣人](https://naruto-official.com/en/news/01_1333)（第四次忍界大战） | 影分身、螺旋丸、仙法·超尾兽螺旋手里剑、六道仙人模式 | 常态 `D+U` 持螺旋丸突进，`I` 投出一枚风遁手里剑，`S+I` 由本体和八个分身合投九枚。 |
-| **鸣律** [`minglv`](../src/content/fighters/minglv.ts) | 《鬼灭之刃》[灶门炭治郎](https://demonslayer-anime.com/eda/character/?id=01) | 参考：水之呼吸与火之神神乐的切换；类比：水之呼吸·壹之型「水面斩」 | 常态 `D+U`「踏板切」滑步平斩。觉醒后同键变成「切分步」，第一刀后隔一拍才追加长斩。 |
-| **司衡** [`siheng`](../src/content/fighters/siheng.ts) | 《咒术回战》[五条悟](https://jujutsukaisen.jp/character/category6.php) | 参考：术式顺转「苍」吸引、术式反转「赫」排斥 | 常态 `U`「磁针」把对手拉近，`A+U`「退磁」把对手推远。看命中前后双方的距离。 |
+| **炎武** [`yanwu`](../src/content/fighters/yanwu/index.ts) | 《龙珠》[孙悟空（卡卡罗特）](https://en.dragon-ball-official.com/news/01_140.html) | 参考：龟派气功、瞬间移动 | 常态 `I`「烈焰冲击波」原地蓄气发射，`W+I`「瞬空烈破」则先闪到对手身后再轰击。 |
+| **星铠** [`xingkai`](../src/content/fighters/xingkai/index.ts) | 《圣斗士星矢》[天马座星矢](https://www.toei-anim.co.jp/sp/seiya/character/seiya.html) | 参考：天马流星拳、天马彗星拳 | 常态 `W+I`「流星贯空拳」：前十击是密集拳路，最后合成一记贯穿重拳。 |
+| **曜垒** [`yaolei`](../src/content/fighters/yaolei/index.ts) | 《奥特曼》（1966）[初代奥特曼](https://tsuburaya-prod.com/heroes/ultraman) | 参考：斯派修姆光线 | 常态 `S+I`「日冕贯城」：先聚能，再沿一条直线持续照射。 |
+| **折锋** [`zhefeng`](../src/content/fighters/zhefeng/index.ts) | 《BLEACH 千年血战篇》[黑崎一护](https://bleach-anime.com/en/story/?id=28)（无形帝国篇） | 斩月、月牙天冲、月牙十字冲、王虚的闪光 | 常态 `U` 挥出金色月牙，`S+I` 将虚闪融入月牙；觉醒后 `U` 先横划、再纵劈，合成十字。 |
+| **纸鸢** [`zhiyuan`](../src/content/fighters/zhiyuan/index.ts) | 《火影忍者疾风传》[漩涡鸣人](https://naruto-official.com/en/news/01_1333)（第四次忍界大战） | 影分身、螺旋丸、仙法·超尾兽螺旋手里剑、六道仙人模式 | 常态 `D+U` 持螺旋丸突进，`I` 投出一枚风遁手里剑，`S+I` 由本体和八个分身合投九枚。 |
+| **鸣律** [`minglv`](../src/content/fighters/minglv/index.ts) | 《鬼灭之刃》[灶门炭治郎](https://demonslayer-anime.com/eda/character/?id=01) | 参考：水之呼吸与火之神神乐的切换；类比：水之呼吸·壹之型「水面斩」 | 常态 `D+U`「踏板切」滑步平斩。觉醒后同键变成「切分步」，第一刀后隔一拍才追加长斩。 |
+| **司衡** [`siheng`](../src/content/fighters/siheng/index.ts) | 《咒术回战》[五条悟](https://jujutsukaisen.jp/character/category6.php) | 参考：术式顺转「苍」吸引、术式反转「赫」排斥 | 常态 `U`「磁针」把对手拉近，`A+U`「退磁」把对手推远。看命中前后双方的距离。 |
 
 ## 爆气与觉醒
 
@@ -44,7 +44,7 @@
 - **空连**：攻击两次 → 上＋攻击挑空 → 跳跃追击 → 空中攻击两次 → 下＋攻击砸落。
 - **追击**：单按技能后松开，再按前＋技能跟进，命中接上＋攻击。改按上、下、后＋技能可选其他派生。纸鸢会等分身出手，不用等发弹。单独输入下 → 前＋技能则是指令技。
 
-按住下格挡，下＋攻击破防。被击中或格挡后暂时不能行动时，耐力够 55 可按瞬步替身。想核对攻击距离，按 `F1` 看判定框。
+按住下格挡，下＋攻击破防。被击中或格挡后暂时不能行动时，耐力够 55 可按瞬步替身。想核对攻击距离，按 `F1` 看判定框。连段还没练熟时，可在自由练习场的 **逐帧查看** 里点播任意一段，再用 **实战回看** 对照自己的出手位置。
 
 ## 主战
 

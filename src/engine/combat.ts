@@ -2,7 +2,6 @@ import { BLINK_FRAME, CORE_IMPACT, GRAB_END, THROW_IMPACT, skyCore, spiralPose, 
 import { awakenedPose, followFrame, nextMove, requiredEnergy } from './forms';
 import { getInputDirection, trackMotion } from './input';
 import { echoActor } from './poses';
-import { isChargeSound } from './sound';
 import {
   ASSIST_PER_BAR,
   ENERGY_PER_BAR,
@@ -25,6 +24,7 @@ import {
   type FighterRuntime,
   type GameMode,
   type HitboxSpec,
+  type ImpactKind,
   type InputSnapshot,
   type MatchState,
   type MoveDef,
@@ -229,10 +229,10 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function soundAt(state: MatchState, x: number, sfx: SfxId, slot?: PlayerSlot): CombatEvent {
+function soundAt(state: MatchState, x: number, sfx: SfxId, slot?: PlayerSlot, charge?: boolean): CombatEvent {
   const [a, b] = state.fighters;
   const pan = clamp((x - (a.x + b.x) / 2) / 135, -0.8, 0.8);
-  return { type: 'sfx', sfx, slot, pan };
+  return { type: 'sfx', sfx, slot, pan, charge };
 }
 
 function spawnVfx(
@@ -321,6 +321,7 @@ function spawnProjectileFromSpec(
     kind: spec.kind,
     volley,
     impactSfx: spec.impactSfx,
+    impact: spec.impact,
     x,
     y,
     vx: volley ? (volley.to[0] - x) / volley.frames : facing * spec.vx,
@@ -353,6 +354,7 @@ function spawnProjectileFromSpec(
     anchorOffsetY: spec.offsetY,
   });
 
+  if (state.mode === 'training') events.push({ type: 'release', slot: ownerSlot, kind: spec.kind });
   if (spec.sfx) {
     events.push(soundAt(state, x, spec.sfx, ownerSlot));
   }
@@ -413,10 +415,10 @@ function startMove(
   if (move.activatesBurstFrames) {
     fighter.burstFrames = move.activatesBurstFrames;
     addShake(state, 18, 5);
-    if (!move.track) {
+    if (fighter.config.burstEffect) {
       spawnVfx(
         state,
-        burstEffect(fighter),
+        fighter.config.burstEffect,
         fighter.x,
         fighter.y - 22,
         fighter.facing,
@@ -859,12 +861,6 @@ function blinkAcross(state: MatchState, fighter: FighterRuntime, x: number, dist
   spawnVfx(state, 'dashRing', fighter.x, fighter.y - 24, fighter.facing, '#f0fbff', '#ffffff', 11);
 }
 
-function burstEffect(fighter: FighterRuntime): VfxKind {
-  if (fighter.config.theme === 'flame') return 'flamePillar';
-  if (fighter.config.theme === 'star') return 'starBurst';
-  return 'dashRing';
-}
-
 function updateFighterStateAndPhysics(
   state: MatchState,
   fighter: FighterRuntime,
@@ -877,10 +873,10 @@ function updateFighterStateAndPhysics(
   if (fighter.assistLinkFrames > 0) fighter.assistLinkFrames -= 1;
   if (fighter.burstFrames > 0) {
     fighter.burstFrames -= 1;
-    if (!fighter.config.stances && state.frameCount % 6 === 0) {
+    if (fighter.config.burstEffect && state.frameCount % 6 === 0) {
       spawnVfx(
         state,
-        burstEffect(fighter),
+        fighter.config.burstEffect,
         fighter.x + (Math.sin(state.frameCount * 0.7) * 10),
         fighter.y - 18,
         fighter.facing,
@@ -1002,7 +998,7 @@ function updateFighterStateAndPhysics(
     if (move.sfxEvents) {
       for (const se of move.sfxEvents) {
         if (se.frame === f) {
-          events.push(soundAt(state, fighter.x, se.sfx, fighter.slot));
+          events.push(soundAt(state, fighter.x, se.sfx, fighter.slot, se.charge));
         }
       }
     }
@@ -1176,6 +1172,7 @@ function applyHitToDefender(
     knockdown?: boolean;
     guardBreak?: boolean;
     sfx: SfxId;
+    impact?: ImpactKind;
     sparkColor: string;
   },
   events: CombatEvent[]
@@ -1184,6 +1181,7 @@ function applyHitToDefender(
 
   const isBlocking = defender.state === 'block' && defender.facing !== params.attackDir;
   const burstDamageMult = params.burstActive ? 1.24 : 1;
+  const hpBefore = defender.hp;
 
   if (isBlocking && !params.guardBreak) {
     const chip = Math.round(params.chipDamage * burstDamageMult);
@@ -1192,7 +1190,11 @@ function applyHitToDefender(
     defender.vx = params.attackDir * params.knockbackX * 0.55;
     attacker.energy = Math.min(MAX_ENERGY, attacker.energy + Math.round(params.energyGainAttacker * 0.5));
     defender.energy = Math.min(MAX_ENERGY, defender.energy + Math.round(params.energyGainDefender * 0.7));
-    state.hitstopFrames = Math.max(state.hitstopFrames, Math.max(2, Math.floor(params.hitstop * 0.65)));
+    const hitstop = Math.max(2, Math.floor(params.hitstop * 0.65));
+    state.hitstopFrames = Math.max(state.hitstopFrames, hitstop);
+    if (state.mode === 'training') {
+      events.push({ type: 'contact', slot: attacker.slot, outcome: 'block', damage: hpBefore - defender.hp, hitstop });
+    }
     spawnVfx(state, 'blockSpark', params.impactX, params.impactY, params.attackDir, '#93c5fd', '#ffffff', 12, 1);
     events.push(soundAt(state, params.impactX, 'block'));
     return false;
@@ -1221,6 +1223,10 @@ function applyHitToDefender(
   const rawDamage = Math.max(4, Math.round(params.damage * burstDamageMult * scale));
 
   defender.hp = Math.max(0, defender.hp - rawDamage);
+  if (state.mode === 'training') {
+    events.push({ type: 'contact', slot: attacker.slot, outcome: isBlocking ? 'break' : 'hit',
+      damage: hpBefore - defender.hp, hitstop: params.hitstop });
+  }
   attacker.energy = Math.min(MAX_ENERGY, attacker.energy + params.energyGainAttacker);
   defender.energy = Math.min(MAX_ENERGY, defender.energy + params.energyGainDefender);
 
@@ -1235,7 +1241,7 @@ function applyHitToDefender(
     defender.hp > 0;
 
   if (!hasArmor) {
-    if (defender.currentMove?.sfxEvents?.some((cue) => isChargeSound(cue.sfx))) {
+    if (defender.currentMove?.sfxEvents?.some((cue) => cue.charge)) {
       events.push({ type: 'cancelCharge', slot: defender.slot });
     }
     defender.currentMove = null;
@@ -1265,7 +1271,7 @@ function applyHitToDefender(
   }
 
   state.hitstopFrames = Math.max(state.hitstopFrames, params.hitstop);
-  const impact = impactArt[params.sfx];
+  const impact = params.impact;
   const strength = impact ? Math.min(6, params.hitstop * 0.57) : params.damage >= 40 ? 6 : params.damage >= 24 ? 3.5 : 2;
   addShake(state, Math.max(4, params.hitstop + 2), strength);
   const large = impact === 'skyRift' || impact === 'tailStorm' || impact === 'sageCrash';
@@ -1276,28 +1282,18 @@ function applyHitToDefender(
     params.impactX,
     params.impactY,
     params.attackDir,
-    params.sfx === 'shortHit' ? '#d4edff' : params.sparkColor,
+    params.sparkColor,
     '#ffffff',
     impact ? params.hitstop + tail : params.damage >= 45 ? 18 : 11,
     params.damage >= 45 ? 1.25 : 1.0,
     impact ? {
       fighterSlot: defender.slot,
-      impact: { stop: params.hitstop, projectile: params.projectileKind, rising: params.knockbackY < 0 && !knockdown },
+      impact: { ownerSlot: attacker.slot, stop: params.hitstop, projectile: params.projectileKind, rising: params.knockbackY < 0 && !knockdown },
     } : undefined
   );
   events.push(soundAt(state, params.impactX, params.sfx));
   return true;
 }
-
-const impactArt: Partial<Record<SfxId, VfxKind>> = {
-  bladeHit: 'edgeSpark', bladeFinish: 'edgeSpark', shortHit: 'edgeSpark',
-  palmHit: 'palmSpark', palmFinish: 'palmSpark', echoHit: 'palmSpark',
-  moonHit: 'moonBurst', moonBreak: 'moonBurst', crossLock: 'edgeSpark', crossHit: 'crossRift',
-  spiralHit: 'spiralBurst', windCut: 'windCut', vortexHit: 'windVortex',
-  lavaBreak: 'windVortex', beastBreak: 'windVortex',
-  skyCut: 'edgeSpark', royalCut: 'royalCut', royalBreak: 'skyRift',
-  sageCrash: 'sageCrash', tailHit: 'windCut', tailStorm: 'tailStorm',
-};
 
 function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void {
   const [p1, p2] = state.fighters;
@@ -1346,6 +1342,7 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
             knockdown: hb.knockdown,
             guardBreak: hb.guardBreak,
             sfx: hb.sfx,
+            impact: hb.impact,
             sparkColor: hb.sparkColor ?? attacker.config.paletteP1.auraPrimary,
           },
           events
@@ -1483,6 +1480,7 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
           knockdown: !assistLaunch && p.knockdown && isFinalHit,
           guardBreak: p.guardBreak,
           sfx: hold?.sfx ?? p.impactSfx ?? (p.kind === 'beam' ? 'hitSuper' : 'hitLight'),
+          impact: hold?.impact ?? p.impact,
           sparkColor: p.colorPrimary,
         },
         events
@@ -1508,7 +1506,7 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
           p.life = p.maxLife = p.hitsRemaining * p.hitIntervalFrames + 1;
         }
       } else if (!p.piercing && p.returnFrame === undefined && p.hitsRemaining <= 0) {
-        if (!p.impactSfx) spawnVfx(state, 'explosion', p.x, p.y, p.facing, p.colorPrimary, p.colorSecondary, 14, 0.9);
+        if (!p.impact) spawnVfx(state, 'explosion', p.x, p.y, p.facing, p.colorPrimary, p.colorSecondary, 14, 0.9);
         state.projectiles.splice(i, 1);
       }
     }

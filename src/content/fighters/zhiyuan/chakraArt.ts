@@ -1,20 +1,18 @@
-import type { FighterPose, ProjectileEntity, ShurikenKind, VfxEntity } from '../engine/types';
+import type { FighterPose, ProjectileEntity, ShurikenKind, VfxEntity } from '../../../engine/types';
+import { disc, halo, turn } from '../../duelSupers';
 
 type Ink = CanvasRenderingContext2D;
-const turn = Math.PI * 2;
 
-function disc(c: Ink, x: number, y: number, r: number, color: string | CanvasGradient) {
-  c.fillStyle = color;
-  c.beginPath();
-  c.arc(x, y, r, 0, turn);
-  c.fill();
-}
-
-export function halo(c: Ink, r: number, color: string) {
-  const gradient = c.createRadialGradient(0, 0, 0, 0, 0, r);
-  gradient.addColorStop(0, color);
-  gradient.addColorStop(1, `${color}00`);
-  disc(c, 0, 0, r, gradient);
+export function drawShurikenShot(c: Ink, p: ProjectileEntity, tick: number, still: boolean) {
+  const frame = still ? 0 : tick;
+  c.translate(p.x, p.y);
+  if (p.kind === 'windShuriken' || p.kind === 'lavaShuriken' || p.kind === 'beastShuriken') {
+    c.scale(p.facing, 1);
+    if (p.holding) drawWindField(c, p, frame, still);
+    else drawShuriken(c, p.kind, p.width / 2, p.height / 2, frame, true);
+  } else {
+    throw new Error(`意外的风刃类型：${p.kind}`);
+  }
 }
 
 export function drawSmoke(c: Ink, age: number, still: boolean) {
@@ -245,6 +243,7 @@ export function drawHeldChakra(c: Ink, pose: FighterPose, frame: number, still: 
 }
 
 export function drawVortex(c: Ink, v: VfxEntity, t: number, still: boolean) {
+  c.translate(Math.round(v.x), Math.round(v.y));
   const big = v.kind === 'windVortex';
   const lava = v.impact?.projectile === 'lavaShuriken', beast = v.impact?.projectile === 'beastShuriken';
   const light = lava ? '#fff598' : beast ? '#ffd4ff' : '#eeffff';

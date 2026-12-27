@@ -1,11 +1,11 @@
-import { RENDER_SCALE, type FighterAnimKey, type FighterPalette, type FighterTheme, type Joint } from '../engine/types';
-import { dressHead, drawBackGear, drawEquipment, poseWithGear } from './equipment';
+import { RENDER_SCALE, type FighterAnimKey, type FighterPalette, type Joint } from '../engine/types';
+import type { PixelStyle } from './fighters/module';
 
 export const SPRITE_W = 64;
 export const SPRITE_H = 64;
 export const SPRITE_FOOT_Y = 58;
 export const SPRITE_CENTER_X = 32;
-const PAD = 24;
+export const PAD = 24;
 interface SpriteCanvas extends HTMLCanvasElement {
   readonly poseOrigin?: { x: number; y: number; scale: number; prone: boolean };
 }
@@ -227,9 +227,9 @@ export interface Pose {
   roll?: number;
 }
 
-function getPose(style: FighterTheme, anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): Pose {
+function getPose(style: PixelStyle, anim: FighterAnimKey, frameIdx: number, pal: FighterPalette): Pose {
   const bob = frameIdx % 2 === 0 ? 0 : 1;
-  const armor = style === 'star';
+  const armor = style.acrobatic;
   switch (anim) {
     case 'idle': {
       const b = [0, 0.5, 1, 1, 0.5, 0][frameIdx % 6];
@@ -717,7 +717,7 @@ function getPose(style: FighterTheme, anim: FighterAnimKey, frameIdx: number, pa
   }
 }
 
-function drawHead(g: FighterInk, x: number, y: number, p: FighterPalette, style: FighterTheme, burst: boolean, hurt: boolean): void {
+function drawHead(g: FighterInk, x: number, y: number, p: FighterPalette, style: PixelStyle, burst: boolean, hurt: boolean): void {
   const paint = (color: string, ...coords: number[]) =>
     g.polygon(color, ...coords.map((v, i) => v + (i % 2 ? y : x)));
   const shine = '#fff4dc';
@@ -725,32 +725,8 @@ function drawHead(g: FighterInk, x: number, y: number, p: FighterPalette, style:
   paint(p.skinShadow, -5.5, -5, 4, -5, 5.5, 0, 7, 1.5, 5, 2, 5, 5, 2, 6, -4, 3.5);
   paint(p.skin, -2, -4, 4.5, -4, 5.5, 0, 6.5, 1.5, 5, 2, 4.5, 5, 2, 5.5, -1.5, 2.5);
   paint(shine, 0, 2, 4, 1.5, 2.5, 3);
-  if (style === 'star') {
-    paint(p.hair, -5, 5, -11, 4, -7, 1, -13, 0, -7, -3, -13, -7, -6, -6, -8, -10,
-      -1, -8.5, 3, -11, 2, -8, 7.5, -7, 5, -5, 7, -2, 2, -4, -2, 0, -3, 3, -5, 1);
-    paint(p.hairHighlight, -11, -6, -4, -5.5, -6, -8.5, 3, -7.5, -5, -4);
-    paint(p.hairHighlight, -10, 0, -3.5, -3.5, -5.5, -0.5);
-    paint(p.outfitShadow, -7, -1, -10, -7, -4, -4, 6, -5, 5.5, -2, -2, -1, -4, 2);
-    paint(p.outfitPrimary, -8.5, -5.5, -4, -3.5, 6, -4.5, 5.5, -3, -3, -2, -4, 0);
-    paint('#ffffff', -6, -4, -1, -3.5, -3, -3);
-    paint(p.outfitSecondary, 1, -4.5, 3.5, -6.5, 5, -4, 3.5, -2);
-    paint(p.accentGlow, 2, -4, 3.5, -6, 4.5, -4, 3.5, -2.5);
-    g.box('#ffffff', x + 3, y - 5, 1, 1);
-  } else if (style === 'flame') {
-    const lift = burst ? 2 : 0;
-    paint(p.hair, -4, 5, -8, 2, -6, 1, -11, 0, -7, -3, -13, -7, -6.5, -6,
-      -10, -11 - lift, -3, -8, -3.5, -13 - lift, 1, -9, 5.5, -12 - lift, 5, -8, 9, -8,
-      5, -4, 6, -1, 2, -3.5, -1, 0.5, -2, -3, -3.5, 2);
-    paint(p.hairHighlight, -9, -9, -2, -6.5, -6, -6, -3, -4.5, -8, -6);
-    paint(p.hairHighlight, -2.5, -11 - lift, 1, -7.5, 5, -11 - lift, 2.5, -6, -1, -6);
-    paint(p.accent, 5, -8, 8, -8, 4.5, -6.5);
-    paint(p.outfitShadow, -8, -2.5, 4.5, -4, 5.5, -2.5, -7, -0.5);
-    paint(p.outfitPrimary, -8, -3, 4, -4, 5, -3, -7, -1.5);
-    paint(p.hair, -3, -6, 1, -5, -1, 0.5);
-  } else {
-    dressHead(g, style, x, y, p, burst);
-    if (style === 'prism') return;
-  }
+  style.head(g, x, y, p, burst);
+  if (style.coveredFace) return;
   // Ink the expression after the fringe and headband.
   paint(p.skinShadow, -4, 0, -2, 0, -1, 3, -3, 2);
   g.box(p.skin, x - 3.5, y + 0.5, 1.5, 1);
@@ -826,37 +802,33 @@ function drawArm(g: FighterInk, pose: Pose, pal: FighterPalette, armor: boolean,
 }
 
 export function renderFighterFrameCanvas(
-  style: FighterTheme,
+  style: PixelStyle,
   pal: FighterPalette,
   anim: FighterAnimKey,
   frameIdx: number,
   isBurst: boolean
 ): HTMLCanvasElement {
   const g = new FighterInk();
-  const signature = isBurst || (style !== 'flame' && style !== 'star');
-  const technique = signature && (anim === 'superUp' || (anim === 'superDown' && style !== 'star'));
+  const signature = isBurst || !style.gearOnBurstOnly;
+  const technique = signature && (anim === 'superUp' || (anim === 'superDown' && !style.acrobatic));
   const pose = technique
     ? getPose(style, frameIdx < 2 ? 'charge' : anim === 'superUp' ? 'waveRise' : 'waveSkim', frameIdx < 2 ? frameIdx : 1, pal)
     : getPose(style, anim, frameIdx, pal);
-  if (signature) poseWithGear(pose, style, anim, frameIdx);
-  const armor = style === 'star' || style === 'prism';
+  if (technique && frameIdx >= 2) {
+    const up = anim === 'superUp';
+    pose.frontHand = [49 + (frameIdx % 3) * 3, up ? 19 + (frameIdx % 3) * 4 : 46 - (frameIdx % 3) * 3];
+    pose.leanX = 6 - frameIdx % 3;
+    pose.scarfWave = 9;
+  }
+  style.pose(pose, anim, frameIdx, isBurst);
+  const armor = !!style.armor;
   const x = pose.hipX;
   const y = pose.hipY - 4;
   const sx = x + pose.leanX;
   const sy = y - 12;
   const wave = Math.sin((pose.scarfWave + frameIdx) * 0.9) * 3;
-  if (signature) drawBackGear(g, style, pose, pal, isBurst, wave);
-  if (style === 'star') {
-    const tail = Math.max(-PAD + 2, sx - 26 - pose.scarfWave * 0.6);
-    g.polygon(pal.accent, sx, sy, sx - 9, sy - 1, sx - 16, sy + 2 + wave, tail, sy - 2 + wave,
-      tail + 6, sy + 3 + wave, tail + 2, sy + 6 + wave, sx - 14, sy + 6 + wave, sx, sy + 3);
-    g.polygon('#ffcd9c', sx - 2, sy, sx - 16, sy + 3 + wave, tail, sy - 2 + wave, sx - 16, sy + 1.5 + wave);
-    g.polygon(pal.accent, sx - 4, sy + 1, sx - 14, sy + 9, tail + 3, sy + 10 - wave, sx - 14, sy + 6);
-  } else if (style === 'flame') {
-    g.polygon(pal.outfitSecondary, x, y - 2, x - 10, y, x - 22, y + 4 + wave, x - 17, y + 5 + wave,
-      x - 20, y + 7 + wave, x - 9, y + 3, x, y + 1);
-    g.polygon(pal.accent, x, y, x - 11, y + 2, x - 15, y + 10 - wave, x - 9, y + 4);
-  }
+  if (signature) style.back?.(g, pose, pal, isBurst, wave);
+  style.scarf?.(g, pose, pal, wave);
   drawLeg(g, pose, pal, armor, false);
   drawArm(g, pose, pal, armor, false);
   drawLeg(g, pose, pal, armor, true);
@@ -884,7 +856,7 @@ export function renderFighterFrameCanvas(
   g.box(armor ? pal.accentGlow : pal.accent, x + 1, y - 2, 2, 2.5);
   drawHead(g, x + pose.headOffX, pose.hipY + pose.headOffY - 5, pal, style, isBurst, anim === 'hurt' || !!pose.knockedFlat);
   drawArm(g, pose, pal, armor, true);
-  if (signature) drawEquipment(g, style, pose, pal, isBurst, anim, frameIdx);
+  if (signature) style.equipment(g, pose, pal, isBurst, anim, frameIdx);
 
   // Automatic 1px dark outline makes everything pop cleanly against any background!
   g.applyOutline(pal.outline);

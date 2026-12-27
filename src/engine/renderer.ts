@@ -1,14 +1,13 @@
-import { drawChakraCloak, drawHeldChakra, drawSmoke, drawVortex } from '../content/chakraArt';
-import { drawDuelImpact, drawDuelShot, drawDuelSuper, drawRoyalCharge } from '../content/duelSupers';
-import { windAssist } from '../content/fighters/kiteFrames';
-import { drawBladeBurst, drawFinisher, drawTrace, drawUltimateIntro, drawWeaponShot } from '../content/finisherArt';
+import { fighterArt } from '../content/fighters';
+import { bodyBounds } from '../content/fighters/module';
+import { drawUltimateIntro } from '../content/finisherArt';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
 import { assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
-import { CORE_IMPACT, ROYAL_RELEASE, TENSA_LIFT, TENSA_SPLIT, VOLLEY_CLONES, spiralPose, volleyClone } from './finishers';
+import { spiralPose } from './finishers';
 import { awakenedPose, fighterPalette } from './forms';
 import { controlKeys } from './input';
-import { echoActor, poseIndex } from './poses';
+import { echoActor } from './poses';
 import type { SpriteBank } from './spriteSheet';
 import {
   ASSIST_PER_BAR,
@@ -45,12 +44,13 @@ function activeSuperTheme(state: MatchState) {
   if (caster) return caster.config.theme;
   // The blast can still be visible after the thrower recovers.
   for (const shot of state.projectiles) {
-    if (shot.kind === 'beastShuriken' || shot.volley) return 'kite';
-    if (shot.kind === 'royalGetsuga') return 'blade';
+    const { config } = state.fighters[shot.ownerSlot];
+    if (fighterArt(config).stageShots?.includes(shot.kind)) return config.theme;
   }
   for (const effect of state.vfx) {
-    if (effect.kind === 'tailStorm') return 'kite';
-    if (effect.kind === 'skyRift') return 'blade';
+    if (!effect.impact) continue;
+    const { config } = state.fighters[effect.impact.ownerSlot];
+    if (fighterArt(config).stageImpacts?.includes(effect.kind)) return config.theme;
   }
   return null;
 }
@@ -67,35 +67,15 @@ function overlayRow(state: MatchState, cam: StageCamera, left: number, width: nu
 export function frameFighters(fighters: MatchState['fighters'], previous?: StageCamera): StageCamera {
   const [a, b] = fighters;
   // Enclose hair, extended limbs and feet, not just the two collision boxes.
-  const margin = (f: FighterRuntime) => f.config.theme === 'blade' ? 79 : f.config.theme === 'chime' ? 53 : 36;
-  let left = Math.min(a.x - margin(a), b.x - margin(b));
-  let right = Math.max(a.x + margin(a), b.x + margin(b));
-  const headroom = (f: FighterRuntime) => {
-    if (f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT) return 121;
-    if (f.currentMove?.projectiles?.[0]?.kind.endsWith('Shuriken')) return 90;
-    return f.config.theme === 'blade' ? 92 : 62;
-  };
-  let top = Math.min(a.y - headroom(a), b.y - headroom(b));
+  let left = Infinity, right = -Infinity, top = Infinity;
   for (const fighter of fighters) {
-    const ultimate = fighter.currentMove?.ultimate;
+    const bounds = fighterArt(fighter.config).bounds?.(fighter) ?? bodyBounds(fighter);
+    left = Math.min(left, bounds.left);
+    right = Math.max(right, bounds.right);
+    top = Math.min(top, bounds.top);
     if (fighter.target && fighter.currentMove?.targetRange) {
       left = Math.min(left, fighter.target.x - 48);
       right = Math.max(right, fighter.target.x + 48);
-    }
-    if (ultimate === 'tensa') {
-      const opening = clamp((fighter.stateFrame - TENSA_LIFT) / (TENSA_SPLIT - TENSA_LIFT), 0, 1);
-      top = Math.min(top, GROUND_Y - 122 - opening * 80);
-    } else if (ultimate === 'royalGetsuga') {
-      top = Math.min(top, GROUND_Y - 108 - clamp(fighter.stateFrame - ROYAL_RELEASE + 15, 0, 15) * 2.8);
-    } else if (ultimate === 'beastVolley' && fighter.target) {
-      for (const index of [0, VOLLEY_CLONES - 1]) {
-        const clone = volleyClone(fighter, index);
-        left = Math.min(left, clone.x - 39);
-        right = Math.max(right, clone.x + 39);
-      }
-      top = Math.min(top, GROUND_Y - 188);
-    } else if (ultimate === 'sageRain') {
-      top = Math.min(top, GROUND_Y - 190);
     }
     for (const hit of fighter.currentMove?.hitboxes ?? []) {
       const echo = echoActor(fighter, hit);
@@ -152,9 +132,10 @@ export class PixelRenderer {
     renderMartialArenaStage(ctx, demoCam, frameCount, null);
   }
 
-  renderMatch(ctx: CanvasRenderingContext2D, state: MatchState, layout: ControlLayoutId = 'classic'): void {
+  renderMatch(ctx: CanvasRenderingContext2D, state: MatchState, layout: ControlLayoutId = 'classic', fixedView?: StageCamera): StageCamera {
     ctx.imageSmoothingEnabled = false;
-    this.cam = frameFighters(state.fighters, state.phase === 'intro' ? undefined : this.cam);
+    const view = fixedView ?? frameFighters(state.fighters, state.phase === 'intro' ? undefined : this.cam);
+    if (!fixedView) this.cam = view;
 
     const impact = state.vfx.find((v) => v.impact && v.frame <= v.impact.stop + 2);
     const decay = impact?.impact ? (1 - (impact.frame - 1) / (impact.impact.stop + 2)) ** 2 : 1;
@@ -164,9 +145,9 @@ export class PixelRenderer {
     const shakeY = Math.round(Math.cos((impact?.frame ?? state.frameCount) * 2.3) * shake * 0.7);
 
     const camWithShake: StageCamera = {
-      x: this.cam.x + shakeX,
-      y: this.cam.y + shakeY,
-      zoom: this.cam.zoom,
+      x: view.x + shakeX,
+      y: view.y + shakeY,
+      zoom: view.zoom,
     };
 
     const superTheme = activeSuperTheme(state);
@@ -192,13 +173,7 @@ export class PixelRenderer {
     }
 
     for (const f of state.fighters) {
-      const move = f.currentMove;
-      if (move?.track && move.ultimate && move.ultimate !== 'technique') {
-        drawDuelSuper(ctx, f, this.sprites, this.reducedMotion);
-      } else {
-        drawFinisher(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion);
-      }
-      this.drawEchoes(ctx, f);
+      fighterArt(f.config).action(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion, this.sprites);
     }
 
     // Assists
@@ -227,7 +202,7 @@ export class PixelRenderer {
 
     // Projectiles
     for (const p of state.projectiles) {
-      this.drawProjectile(ctx, p, state.frameCount);
+      this.drawProjectile(ctx, p, state);
     }
 
     // Front VFX (hit sparks, punch flurries, charge vortex)
@@ -266,46 +241,7 @@ export class PixelRenderer {
     this.drawCombos(ctx, state, camWithShake);
     if (!state.superCutIn.active) this.drawShoutBanners(ctx, state, camWithShake);
     this.drawPhaseAnnouncements(ctx, state);
-  }
-
-  private drawEchoes(ctx: CanvasRenderingContext2D, f: FighterRuntime): void {
-    if (f.currentMove?.projectiles?.[0]?.kind === 'windShuriken' && f.stateFrame <= 12) {
-      for (const dir of [-1, 1]) {
-        const pose = windAssist[(Math.floor(f.stateFrame / 3) + (dir === 1 ? 0 : 1)) % 2];
-        const sprite = this.sprites.getPoseFrame(f.config, pose, f.useAltPalette, false, true);
-        ctx.save();
-        ctx.translate(f.x + (11 - dir * 33) * f.facing, f.y);
-        ctx.scale(dir * f.facing, 1);
-        ctx.globalAlpha = Math.min(0.96, (13 - f.stateFrame) / 4);
-        drawFighterSprite(ctx, sprite);
-        drawSmoke(ctx, Math.min(f.stateFrame - 1, 12 - f.stateFrame), this.reducedMotion);
-        ctx.restore();
-      }
-    }
-    for (const hit of f.currentMove?.hitboxes ?? []) {
-      const echo = echoActor(f, hit);
-      if (!echo) continue;
-      const { x, y, facing, track, age, remaining } = echo;
-      const pose = track[poseIndex(track, f.stateFrame)][1];
-      const sprite = this.sprites.getPoseFrame(f.config, pose, f.useAltPalette, f.moveAwakened, true);
-      const color = f.moveAwakened ? '#ffe77b' : '#d2f2ff';
-      ctx.save();
-      ctx.fillStyle = 'rgba(6,26,36,0.34)';
-      ctx.fillRect(x - 10, GROUND_Y - 1, 20, 2);
-      ctx.translate(Math.round(x), Math.round(y));
-      ctx.scale(facing, 1);
-      if (hit.echo?.drop && !this.reducedMotion && f.stateFrame >= hit.startFrame && f.stateFrame <= hit.endFrame) {
-        ctx.fillStyle = 'rgba(123,235,255,0.47)';
-        for (let i = 0; i < 6; i++) ctx.fillRect(-14 + i * 9, -57 - (i * 17) % 23, 1.3, 43);
-      }
-      drawTrace(ctx, track, f.stateFrame, color, this.reducedMotion);
-      ctx.globalAlpha = Math.min(0.96, (age + 1) / 3, remaining / 4);
-      drawFighterSprite(ctx, sprite);
-      drawHeldChakra(ctx, pose, f.stateFrame, this.reducedMotion);
-      ctx.globalAlpha = 1;
-      drawSmoke(ctx, Math.min(age, remaining), this.reducedMotion);
-      ctx.restore();
-    }
+    return view;
   }
 
   private drawFighter(ctx: CanvasRenderingContext2D, f: FighterRuntime, state: MatchState, rotation: number): void {
@@ -318,9 +254,12 @@ export class PixelRenderer {
     ctx.fillRect(Math.round(f.x - shadowW / 2), GROUND_Y - 2, shadowW, 4);
 
     // Burst mode glowing aura behind fighter!
-    const aura = f.config.stances ? awakenedPose(f) && (f.currentMove?.id !== 'burst' || f.stateFrame >= 4) : f.burstFrames > 0;
+    const art = fighterArt(f.config);
+    const aura = art.model.kind === 'poses' ? awakenedPose(f) && (f.currentMove?.id !== 'burst' || f.stateFrame >= 4) : f.burstFrames > 0;
     if (aura) {
-      this.drawBurstAura(ctx, f, this.reducedMotion ? 0 : frameCount);
+      ctx.save();
+      art.aura(ctx, f, this.reducedMotion ? 0 : frameCount, this.reducedMotion);
+      ctx.restore();
     }
 
     const sprite = this.sprites.getFighterFrame(
@@ -353,14 +292,7 @@ export class PixelRenderer {
     }
     drawFighterSprite(ctx, sprite);
     ctx.filter = 'none';
-    const track = f.currentMove?.track;
-    if (track) {
-      const [, pose, part] = track[poseIndex(track, f.stateFrame)];
-      if (pose.finisher === 'horn') drawRoyalCharge(ctx, pose, f.stateFrame, this.reducedMotion);
-      if (part !== 'chakra' || pose.chakra?.kind === 'rasengan') {
-        drawHeldChakra(ctx, pose, f.stateFrame, this.reducedMotion, f.vx * f.facing > 1);
-      }
-    }
+    art.overlay?.(ctx, f, this.reducedMotion);
     ctx.restore();
 
     // Pixel Guard Shield arc when blocking
@@ -384,96 +316,13 @@ export class PixelRenderer {
     }
   }
 
-  private drawBurstAura(ctx: CanvasRenderingContext2D, f: FighterRuntime, frameCount: number): void {
-    const cx = Math.round(f.x);
-    const cy = Math.round(f.y - 26);
-    const pal = f.config.burstPalette;
-
+  private drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileEntity, state: MatchState): void {
+    const { frameCount } = state;
+    const owner = state.fighters[p.ownerSlot].config;
+    const paint = p.sourceMove === null ? undefined : fighterArt(owner).shots?.[p.kind];
     ctx.save();
-    if (f.config.theme === 'flame') {
-      // Surging golden flame tongues + crackling pixel lightning arcs
-      for (let i = 0; i < 6; i++) {
-        const phase = (frameCount * 0.25 + i * 1.1) % (Math.PI * 2);
-        const fx = cx + Math.round(Math.sin(phase * 1.7 + i) * 14);
-        const fh = 24 + Math.round(Math.abs(Math.cos(phase)) * 22);
-        ctx.fillStyle = i % 2 === 0 ? pal.auraPrimary : '#fb923c';
-        ctx.globalAlpha = 0.45;
-        ctx.fillRect(fx - 4, f.y - fh, 8, fh);
-        ctx.fillStyle = '#fffbeb';
-        ctx.globalAlpha = 0.6;
-        ctx.fillRect(fx - 2, f.y - Math.round(fh * 0.65), 4, Math.round(fh * 0.55));
-      }
-      // Crackling arcs every few frames
-      if (frameCount % 6 < 3) {
-        ctx.globalAlpha = 0.9;
-        ctx.strokeStyle = '#fef9c3';
-        ctx.lineWidth = 1;
-        const side = frameCount % 12 < 6 ? 1 : -1;
-        ctx.beginPath();
-        ctx.moveTo(cx + side * 14, cy - 18);
-        ctx.lineTo(cx + side * 20, cy - 6);
-        ctx.lineTo(cx + side * 13, cy + 4);
-        ctx.lineTo(cx + side * 19, cy + 16);
-        ctx.stroke();
-      }
-    } else if (f.config.theme === 'star') {
-      // Rotating starlight constellation ring + shimmering star motes
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = pal.auraPrimary;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 26 + Math.sin(frameCount * 0.2) * 3, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.globalAlpha = 0.85;
-      for (let i = 0; i < 6; i++) {
-        const ang = frameCount * 0.1 + (i * Math.PI) / 3;
-        const sx = Math.round(cx + Math.cos(ang) * 22);
-        const sy = Math.round(cy + Math.sin(ang) * 28);
-        ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#7dd3fc';
-        ctx.fillRect(sx - 2, sy, 5, 1);
-        ctx.fillRect(sx, sy - 2, 1, 5);
-      }
-    } else if (f.config.theme === 'kite') {
-      ctx.translate(cx, Math.round(f.y));
-      ctx.scale(f.facing, 1);
-      const cloak = f.currentMove?.id === 'burst' && f.stateFrame < 22;
-      drawChakraCloak(ctx, this.reducedMotion ? 0 : f.stateFrame, cloak,
-        fighterPalette(f.config, f.useAltPalette, true).outfitShadow);
-    } else if (f.config.theme === 'blade') {
-      ctx.translate(cx, cy);
-      ctx.scale(f.facing, 1);
-      for (let i = 0; i < 9; i++) {
-        const t = ((frameCount + i * 13) % 54) / 54;
-        const x = (i % 2 ? -1 : 1) * (10 + 10 * Math.cos(i + t)) - t * 13;
-        const y = 22 - t * 58;
-        ctx.globalAlpha = Math.sin(Math.PI * t);
-        ctx.fillStyle = i % 3 ? pal.auraPrimary : pal.auraSecondary;
-        ctx.fillRect(Math.round(x), Math.round(y), 1, 5);
-      }
-    } else {
-      ctx.translate(cx, cy);
-      ctx.fillStyle = pal.auraPrimary;
-      ctx.globalAlpha = 0.16;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 23, 30, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 0.8;
-      for (let i = 0; i < 8; i++) {
-        const t = ((frameCount + 7 * i) % 50) / 50;
-        const x = (i % 2 ? 1 : -1) * Math.round(14 + Math.sin(i + t * 4) * 8);
-        const y = Math.round(24 - t * 56);
-        ctx.fillStyle = i % 3 ? pal.auraPrimary : pal.auraSecondary;
-        ctx.fillRect(x, y, 2, 3);
-        ctx.fillRect(x - 1, y + 1, 4, 1);
-      }
-    }
-    ctx.restore();
-  }
-
-  private drawProjectile(ctx: CanvasRenderingContext2D, p: ProjectileEntity, frameCount: number): void {
-    ctx.save();
-    if (p.kind === 'royalGetsuga' || p.volley) {
-      drawDuelShot(ctx, p, this.reducedMotion);
+    if (paint) {
+      paint(ctx, p, p.impact ? p.maxLife - p.life : frameCount, this.reducedMotion);
     } else if (p.kind === 'beam') {
       const rect = getProjectileRect(p);
       const pulse = Math.sin(frameCount * 0.7) * 3;
@@ -597,8 +446,7 @@ export class PixelRenderer {
       ctx.arc(cx, cy, 5, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      const clock = p.impactSfx ? p.maxLife - p.life : frameCount;
-      drawWeaponShot(ctx, p, clock, this.reducedMotion);
+      throw new Error(`${owner.name}：未定义弹体画法 ${p.kind}`);
     }
     ctx.restore();
   }
@@ -610,6 +458,14 @@ export class PixelRenderer {
     const cy = Math.round(v.y);
 
     ctx.save();
+    if (v.impact) {
+      const paint = fighterArt(state.fighters[v.impact.ownerSlot].config).impacts?.[v.kind];
+      if (paint) {
+        paint(ctx, v, t, this.reducedMotion);
+        ctx.restore();
+        return;
+      }
+    }
     switch (v.kind) {
       case 'dashAfterimage': {
         if (this.reducedMotion || v.fighterSlot === undefined || !v.anim) break;
@@ -635,25 +491,6 @@ export class PixelRenderer {
         ctx.beginPath();
         ctx.ellipse(cx, cy, 4 + t * 10 * v.scale, (12 + t * 14) * v.scale, 0, 0, Math.PI * 2);
         ctx.stroke();
-        break;
-      }
-      case 'skyRift':
-      case 'royalCut':
-      case 'sageCrash':
-      case 'tailStorm':
-        drawDuelImpact(ctx, v, this.reducedMotion);
-        break;
-      case 'windVortex':
-      case 'windCut':
-      case 'spiralBurst': {
-        ctx.translate(cx, cy);
-        drawVortex(ctx, v, t, this.reducedMotion);
-        break;
-      }
-      case 'moonBurst':
-      case 'crossRift': {
-        ctx.translate(cx, cy);
-        drawBladeBurst(ctx, v, t, this.reducedMotion);
         break;
       }
       case 'edgeSpark':
@@ -864,7 +701,8 @@ export class PixelRenderer {
       move
     );
     if (move?.ultimate || move?.track) {
-      drawUltimateIntro(ctx, cut, fighter, this.reducedMotion, sprite, this.sprites.duelPortraits);
+      const portrait = fighterArt(fighter.config).portrait?.(fighter) ?? 'sprite';
+      drawUltimateIntro(ctx, cut, fighter, this.reducedMotion, sprite, portrait, this.sprites.duelPortraits);
       return;
     }
 

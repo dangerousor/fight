@@ -13,27 +13,7 @@ type LinkStyle = {
   fifth: number;
 } & ({ projectile: ProjectileKind; speed: number } | { routes: Record<WaveFollow, MoveDef> });
 
-const originals: Record<'flame' | 'star', LinkStyle> = {
-  flame: {
-    color: '#ff8c37', glow: '#ffef99', projectile: 'orb', impact: 'flamePillar',
-    reach: 0, stride: 0, speed: 7.4, fourth: 36, fifth: 70,
-    names: {
-      light4: '横身撞膝', light5: '焰轮踢', drive: '进步双打', cross: '闪步回肘', airFollow: '凌空追拳', airSpike: '重锤落地',
-      waveRise: '升空追炎', waveSkim: '地走炎波', waveRush: '踏波冲拳', waveRetreat: '退步双炎',
-    },
-  },
-  star: {
-    color: '#67e8ff', glow: '#e0f7ff', projectile: 'starOrb', impact: 'starBurst',
-    reach: 0, stride: 0, speed: 8.3, fourth: 32, fifth: 65,
-    names: {
-      light4: '旋步勾拳', light5: '坠星穿拳', drive: '双星追击', cross: '流星绕背', airFollow: '空旋腿', airSpike: '流星俯冲',
-      waveRise: '升弧星芒', waveSkim: '切地星弧', waveRush: '逐光突刺', waveRetreat: '折光双闪',
-    },
-  },
-};
-
-export function comboLinks(style: keyof typeof originals | LinkStyle): Record<Link, MoveDef> {
-  const profile = typeof style === 'string' ? originals[style] : style;
+export function comboLinks(profile: LinkStyle): Record<Link, MoveDef> {
   const { color, glow, impact, names, reach, stride, fourth, fifth } = profile;
   const melee: Record<Exclude<Link, WaveFollow>, MoveDef> = {
     light4: {

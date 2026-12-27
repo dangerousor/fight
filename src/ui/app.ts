@@ -1,13 +1,17 @@
 import { ASSIST_ROSTER, getAssistById } from '../content/assists';
-import { FIGHTER_ROSTER, getFighterById } from '../content/fighters';
+import { FIGHTER_ROSTER, fighterArt, getFighterById, sounds } from '../content/fighters';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y, SPRITE_H, SPRITE_W } from '../content/pixelPainter';
 import { AiController } from '../engine/ai';
 import { createMatchState, stepMatch } from '../engine/combat';
 import { fighterForm } from '../engine/forms';
 import { CONTROL_LAYOUTS, controlKeys, InputManager } from '../engine/input';
 import { PixelRenderer } from '../engine/renderer';
+import { PracticeTape } from '../engine/replay';
 import { SoundEngine } from '../engine/sound';
 import { SpriteBank } from '../engine/spriteSheet';
+import { FrameMeter } from './frameMeter';
+import { moveCommands } from './moveCommands';
+import { PracticeReview } from './practiceReview';
 import {
   ENERGY_PER_BAR,
   FIXED_DT,
@@ -18,7 +22,6 @@ import {
   type CombatEvent,
   type ControlLayoutId,
   type GameMode,
-  type GuideMoveId,
   type InputSnapshot,
   type MatchState,
   type PlayerSlot,
@@ -39,13 +42,14 @@ export class FightGameApp {
   private layoutToggleBtn!: HTMLButtonElement;
   private soundToggleBtn!: HTMLButtonElement;
   private pauseBtn!: HTMLButtonElement;
+  private reviewBtn!: HTMLButtonElement;
   private movelistBtn!: HTMLButtonElement;
   private homeBtn!: HTMLButtonElement;
 
   private sprites = new SpriteBank();
   private renderer: PixelRenderer;
   private input = new InputManager('classic');
-  private sound = new SoundEngine();
+  private sound = new SoundEngine(sounds);
   private ai = new AiController();
 
   private screen: ScreenKind = 'title';
@@ -57,6 +61,8 @@ export class FightGameApp {
   private p2AssistId = ASSIST_ROSTER[1].id;
 
   private match: MatchState | null = null;
+  private history?: PracticeTape;
+  private review?: PracticeReview;
   private paused = false;
   private showMoveList = false;
   private resultShown = false;
@@ -65,19 +71,15 @@ export class FightGameApp {
   private lastTime = 0;
   private accumulator = 0;
   private menuFrame = 0;
+  private meter?: FrameMeter;
 
   constructor(root: HTMLElement) {
     this.root = root;
     this.renderer = new PixelRenderer(this.sprites);
 
-    // Preload any optional external sprite URLs
-    for (const f of FIGHTER_ROSTER) {
-      this.sprites.preloadExternal(f);
-    }
-
     this.mountDom();
     this.input.attach();
-    this.bindGlobalShortcuts();
+    window.addEventListener('keydown', this.handleShortcut);
     this.renderTitleOverlay();
     this.updateToolbarAndKeybar();
     this.startLoop();
@@ -94,6 +96,7 @@ export class FightGameApp {
           <button class="pixel-btn" id="btn-layout" type="button"></button>
           <button class="pixel-btn" id="btn-sound" type="button"></button>
           <button class="pixel-btn" id="btn-movelist" type="button">出招表</button>
+          <button class="pixel-btn" id="btn-review" type="button" hidden>逐帧查看</button>
           <button class="pixel-btn" id="btn-pause" type="button">暂停</button>
           <button class="pixel-btn" id="btn-home" type="button">主菜单</button>
         </div>
@@ -125,16 +128,18 @@ export class FightGameApp {
     this.soundToggleBtn = this.root.querySelector('#btn-sound')!;
     this.movelistBtn = this.root.querySelector('#btn-movelist')!;
     this.pauseBtn = this.root.querySelector('#btn-pause')!;
+    this.reviewBtn = this.root.querySelector('#btn-review')!;
     this.homeBtn = this.root.querySelector('#btn-home')!;
 
     this.layoutToggleBtn.addEventListener('click', () => {
       this.sound.unlock();
       const next: ControlLayoutId = this.input.getLayout() === 'classic' ? 'compact' : 'classic';
       this.input.setLayout(next);
+      this.review?.setLayout(next);
       this.updateToolbarAndKeybar();
       if (this.screen === 'title') this.renderTitleOverlay();
       if (this.screen === 'select') this.renderSelectOverlay();
-      if (this.showMoveList) this.renderMoveListModal();
+      if (this.showMoveList && !this.review) this.renderMoveListModal();
     });
 
     this.soundToggleBtn.addEventListener('click', () => {
@@ -171,32 +176,66 @@ export class FightGameApp {
     this.homeBtn.addEventListener('click', () => {
       this.goToTitle();
     });
+    this.reviewBtn.addEventListener('click', () => this.toggleReview());
   }
 
-  private bindGlobalShortcuts(): void {
-    window.addEventListener('keydown', (e) => {
-      this.sound.unlock();
-      if (e.code === 'F1' && this.match) {
-        e.preventDefault();
-        this.match.showHitboxes = !this.match.showHitboxes;
-      } else if (e.code === 'Escape') {
-        if (this.showMoveList) {
-          this.showMoveList = false;
-          this.paused = false;
-          this.modalOverlay.classList.add('hidden');
-          this.updateToolbarAndKeybar();
-        } else if (this.screen === 'battle' && this.match && this.match.phase !== 'match_over') {
-          this.paused = !this.paused;
-          if (this.paused) this.renderPauseModal();
-          else this.modalOverlay.classList.add('hidden');
-          this.updateToolbarAndKeybar();
-        }
-      }
-    });
+  private toggleReview(): void {
+    if (!this.history || !this.match) return;
+    this.sound.unlock();
+    this.sound.stopAll();
+    this.input.clearAll();
+    this.accumulator = 0;
+    this.lastTime = performance.now();
+    if (this.review) {
+      this.review.element.remove();
+      this.review = undefined;
+      this.input.attach();
+      if (this.showMoveList) this.renderMoveListModal();
+      else if (this.paused) this.renderPauseModal();
+      this.reviewBtn.focus({ preventScroll: true });
+    } else {
+      this.input.detach();
+      this.modalOverlay.classList.add('hidden');
+      this.review = new PracticeReview(this.match, this.history, this.input.getLayout(), () => this.sound.stopAll());
+      this.keyGuideBar.before(this.review.element);
+    }
+    this.updateToolbarAndKeybar();
   }
+
+  private handleShortcut = (e: KeyboardEvent): void => {
+    this.sound.unlock();
+    if (import.meta.env.DEV && e.code === 'F2' && !e.repeat) {
+      e.preventDefault();
+      this.meter?.destroy();
+      this.meter = this.meter ? undefined : new FrameMeter();
+    } else if (e.code === 'F1' && this.match) {
+      e.preventDefault();
+      if (this.review) this.review.toggleBoxes();
+      else this.match.showHitboxes = !this.match.showHitboxes;
+    } else if (this.review) {
+      if (e.code === 'Escape' && !e.repeat) this.toggleReview();
+      else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') &&
+        !(e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        this.review.step(e.code === 'ArrowLeft' ? -1 : 1);
+      }
+    } else if (e.code === 'Escape' && !e.repeat) {
+      if (this.showMoveList) {
+        this.showMoveList = false;
+        this.paused = false;
+        this.modalOverlay.classList.add('hidden');
+        this.updateToolbarAndKeybar();
+      } else if (this.screen === 'battle' && this.match && this.match.phase !== 'match_over') {
+        this.paused = !this.paused;
+        if (this.paused) this.renderPauseModal();
+        else this.modalOverlay.classList.add('hidden');
+        this.updateToolbarAndKeybar();
+      }
+    }
+  };
 
   private updateToolbarAndKeybar(): void {
-    if (this.paused) {
+    if (this.paused && !this.review) {
       this.input.clearAll();
       this.sound.stopAll();
     }
@@ -210,6 +249,10 @@ export class FightGameApp {
 
     this.pauseBtn.disabled = this.screen !== 'battle';
     this.pauseBtn.textContent = this.paused ? '继续战斗' : '暂停';
+    this.reviewBtn.hidden = !this.history;
+    this.reviewBtn.textContent = this.review ? '返回练习' : '逐帧查看';
+    this.reviewBtn.setAttribute('aria-expanded', String(!!this.review));
+    this.pauseBtn.hidden = this.movelistBtn.hidden = this.keyGuideBar.hidden = !!this.review;
 
     this.keyGuideBar.innerHTML = `
       <div class="key-guide-side">
@@ -228,7 +271,9 @@ export class FightGameApp {
   }
 
   private goToTitle(): void {
+    if (this.review) this.toggleReview();
     this.sound.stopAll();
+    this.history = undefined;
     this.screen = 'title';
     this.match = null;
     this.paused = false;
@@ -300,6 +345,7 @@ export class FightGameApp {
   }
 
   private openCharacterSelect(): void {
+    this.history = undefined;
     this.screen = 'select';
     this.titleOverlay.classList.add('hidden');
     this.resultOverlay.classList.add('hidden');
@@ -419,9 +465,10 @@ export class FightGameApp {
       pctx.scale(RENDER_SCALE, RENDER_SCALE);
       pctx.translate(SPRITE_CENTER_X, SPRITE_FOOT_Y);
       if (slotStr === '1') pctx.scale(-1, 1);
-      if (fighter.theme === 'blade' && c.dataset.awakened === 'true') {
-        pctx.translate(-3, 0);
-        pctx.scale(0.77, 0.77);
+      const preview = fighterArt(fighter).awakenedPreview;
+      if (preview && c.dataset.awakened === 'true') {
+        pctx.translate(preview.x, 0);
+        pctx.scale(preview.scale, preview.scale);
       }
       drawFighterSprite(pctx, frame);
     });
@@ -479,6 +526,8 @@ export class FightGameApp {
   }
 
   private startBattle(): void {
+    if (import.meta.env.DEV) this.meter?.reset();
+    this.history = this.selectedMode === 'training' ? new PracticeTape() : undefined;
     this.sound.stopAll();
     this.screen = 'battle';
     this.paused = false;
@@ -547,31 +596,7 @@ export class FightGameApp {
       const isLeft = this.screen === 'battle' && this.match
         ? this.match.fighters[slot].x <= this.match.fighters[slot === 0 ? 1 : 0].x
         : slot === 0;
-      const commands: [GuideMoveId, string][] = [
-        ['light1', `${k.attack} × 5`],
-        ['drive', `连段 前+${k.attack}`],
-        ['cross', `连段 后+${k.attack}`],
-        ['upAttack', `${k.up}+${k.attack}`],
-        ['downAttack', `${k.down}+${k.attack}`],
-        ['airAttack', `空中 ${k.attack}`],
-        ['airFollow', `空中 ${k.attack} × 2`],
-        ['airSpike', `空连 ${k.down}+${k.attack}`],
-        ['specialNeutral', k.special],
-        ['waveRise', `${k.special} › ${k.up}+${k.special}`],
-        ['waveSkim', `${k.special} › ${k.down}+${k.special}`],
-        ['waveRush', `${k.special} › 前+${k.special}`],
-        ['waveRetreat', `${k.special} › 后+${k.special}`],
-        ['specialForward', `前+${k.special}`],
-        ['specialBack', `后+${k.special}`],
-        ['specialUp', `${k.up}+${k.special}`],
-        ['specialDown', `${k.down}+${k.special}`],
-        ['specialMotion', `${k.down} › 前+${k.special}`],
-        ['airSpecial', `空中 ${k.special}`],
-        ['super1', k.superBtn],
-        ['superUp', `${k.up}+${k.superBtn}`],
-        ['superDown', `${k.down}+${k.superBtn}`],
-        ['burst', `${k.attack}+${k.jump}`],
-      ];
+      const commands = moveCommands(k);
       const chain = `${k.attack} › ${k.attack}`;
       return `
         <div class="movelist-col ${f.theme}">
@@ -659,7 +684,7 @@ export class FightGameApp {
   private handleCombatEvents(events: CombatEvent[]): void {
     for (const ev of events) {
       if (ev.type === 'sfx' && ev.sfx) {
-        this.sound.play(ev.sfx, ev.pan, ev.slot);
+        this.sound.play(ev.sfx, ev.pan, ev.slot, ev.charge);
       } else if (ev.type === 'cancelCharge' && ev.slot !== undefined) {
         this.sound.cancelCharge(ev.slot);
       }
@@ -672,7 +697,19 @@ export class FightGameApp {
       const dt = Math.min(0.08, (now - this.lastTime) / 1000);
       this.lastTime = now;
 
-      if (this.screen === 'battle' && this.match) {
+      if (this.review) {
+        if (import.meta.env.DEV) this.meter?.pause();
+        this.accumulator = this.review.playing ? this.accumulator + dt : 0;
+        while (this.accumulator >= FIXED_DT && this.review.playing) {
+          this.accumulator -= FIXED_DT;
+          this.handleCombatEvents(this.review.advance());
+        }
+        this.review.render(this.renderer, this.ctx);
+      } else if (this.screen === 'battle' && this.match) {
+        if (import.meta.env.DEV) {
+          if (this.paused) this.meter?.pause();
+          else this.meter?.begin(this.match);
+        }
         if (!this.paused) {
           this.accumulator += dt;
           while (this.accumulator >= FIXED_DT) {
@@ -686,11 +723,13 @@ export class FightGameApp {
               p2Input = this.ai.computeInput(this.match, 1);
             }
 
-            const events = stepMatch(this.match, [p1Input, p2Input], (slot, key) => {
+            const inputs: [InputSnapshot, InputSnapshot] = [p1Input, p2Input];
+            const events = stepMatch(this.match, inputs, (slot, key) => {
               if (slot === 0 || this.match?.mode === 'pvp') {
                 this.input.consumeBuffer(slot, key);
               }
             });
+            this.history?.record(this.match, inputs, events);
             this.handleCombatEvents(events);
 
             if (this.match.phase === 'match_over' && !this.resultShown) {
@@ -699,7 +738,10 @@ export class FightGameApp {
             }
           }
         }
-        this.renderer.renderMatch(this.ctx, this.match, this.input.getLayout());
+        if (import.meta.env.DEV && !this.paused) this.meter?.drawing();
+        const camera = this.renderer.renderMatch(this.ctx, this.match, this.input.getLayout());
+        if (!this.paused) this.history?.setCamera(camera);
+        if (import.meta.env.DEV && !this.paused) this.meter?.end(now, this.match);
       } else {
         this.menuFrame += 1;
         this.renderer.renderMenuBackdrop(this.ctx, this.menuFrame);
@@ -711,6 +753,9 @@ export class FightGameApp {
   }
 
   destroy(): void {
+    if (import.meta.env.DEV) this.meter?.destroy();
+    window.removeEventListener('keydown', this.handleShortcut);
+    this.sound.stopAll();
     cancelAnimationFrame(this.rafId);
     this.input.detach();
   }

@@ -1,6 +1,7 @@
-import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../engine/finishers';
-import type { FighterPose, Joint, PoseTrack } from '../../engine/types';
-import { recoil, type Choreography } from './choreography';
+import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../../engine/finishers';
+import { contactLine } from '../../../engine/poses';
+import type { FighterPose, Joint } from '../../../engine/types';
+import { recoil, type Choreography, type Staging } from '../choreography';
 
 function along([x, y]: Joint, degrees: number, length: number): Joint {
   const angle = degrees * Math.PI / 180;
@@ -190,4 +191,22 @@ export const splitBlade: Choreography = {
   },
 };
 
-export const unseal: PoseTrack = [[1, parry], [3, lift], [4, close], [7, scissor], [10, split], [19, high], [25, prowl], [31, twinGuard]];
+export const staging: Staging = {
+  burst: [[1, parry], [3, lift], [4, close], [7, scissor], [10, split], [19, high], [25, prowl], [31, twinGuard]],
+  burstSound: 'bladeSplit',
+  launch(move, shot, [frame, pose, part]) {
+    if (frame !== shot.frame || (part !== 'edge' && part !== 'shortEdge')) {
+      throw new Error(`${move.displayName}: missing release at ${shot.frame}`);
+    }
+    const [a, b] = contactLine(pose, part);
+    // Free projectiles already travel once on the release tick.
+    const offsetX = (a[0] + b[0]) / 2 - shot.vx;
+    if (shot.kind === 'royalGetsuga') return { ...shot, offsetX, offsetY: -shot.height / 2, sfx: 'royalLaunch' };
+    const cross = shot.kind === 'getsugaCross';
+    return {
+      ...shot, offsetX, offsetY: (a[1] + b[1]) / 2 - shot.vy,
+      sfx: cross ? 'crossWave' : 'bladeWave', impactSfx: shot.impactSfx ?? (cross ? 'crossHit' : 'moonHit'),
+      impact: shot.impact ?? (cross ? 'crossRift' : 'moonBurst'),
+    };
+  },
+};

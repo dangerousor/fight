@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
+import { FIGHTER_ROSTER, getFighterById } from '../../content/fighters';
+import { createMatchState, stepMatch } from '../combat';
+import { demonstrate, DemonstrationError } from '../demonstration';
+import { fighterForm } from '../forms';
+import { createEmptyInput } from '../input';
+import { HISTORY_FRAMES, PracticeTape } from '../replay';
+import type { InputSnapshot, MatchState } from '../types';
+
+function practice() {
+  return createMatchState({
+    mode: 'training', aiDifficulty: 'normal',
+    p1Config: getFighterById('zhiyuan'), p2Config: getFighterById('zhefeng'),
+    p1Assist: XUANFENG_ASSIST, p2Assist: PANYAN_ASSIST,
+  });
+}
+
+function serialize(state: MatchState) {
+  return JSON.stringify(state, (key, v) =>
+    key === 'config' || key === 'currentMove' ? v?.id : v instanceof Set ? [...v] : v);
+}
+
+describe('practice recordings', () => {
+  it('restores a partial oldest block, cut-in, volley, hitstop and assist without touching the live match', () => {
+    const state = practice();
+    const tape = new PracticeTape();
+    const expected = new Map<number, string>();
+    const count = HISTORY_FRAMES * 2 + 29;
+    const opening = count - HISTORY_FRAMES + 1;
+    const input = createEmptyInput();
+    for (let frame = 1; frame <= count; frame++) {
+      input.superPressed = input.down = frame === opening - 3;
+      input.assistPressed = frame === opening + 216;
+      const pair: [InputSnapshot, InputSnapshot] = [input, createEmptyInput()];
+      tape.record(state, pair, stepMatch(state, pair));
+      if (frame >= opening && (frame <= opening + 244 || frame === count)) expected.set(frame, serialize(state));
+    }
+    const final = serialize(state);
+    expect(tape.first).toBe(opening);
+    expect(() => tape.restore(opening - 1)).toThrow(RangeError);
+    expect(() => tape.restore(count + 1)).toThrow(RangeError);
+    expect(tape.restore(opening).superCutIn.active).toBe(true);
+    expect(tape.restore(opening + 106).projectiles).toHaveLength(9);
+    expect(tape.restore(opening + 222).assists).toHaveLength(1);
+    for (const [frame, value] of [...expected].reverse()) {
+      const restored = tape.restore(frame);
+      expect(restored.fighters[0].config).toBe(state.fighters[0].config);
+      expect(serialize(restored)).toEqual(value);
+      restored.fighters[0].moveHitIds.add('scrub');
+      restored.fighters[1].motion.downHeld = true;
+    }
+    expect(serialize(state)).toEqual(final);
+    expect(tape.restore(opening).fighters[0].moveHitIds.has('scrub')).toBe(false);
+  });
+
+  it('records every contact at settlement, including simultaneous projectiles, not just HP changes', () => {
+    const live = practice();
+    const { tape } = demonstrate(live, live.fighters[0].config, false, 'superDown');
+    const events = Array.from({ length: tape.last }, (_, i) => tape.at(i + 1).events).flat();
+    expect(events.filter((e) => e.type === 'release')).toHaveLength(9);
+    const hits = events.filter((e) => e.type === 'contact');
+    expect(hits).toHaveLength(9);
+    expect(hits.reduce((sum, hit) => sum + hit.damage, 0)).toBe(262);
+    expect(tape.restore(tape.last).projectiles).toHaveLength(0);
+    expect(live).toEqual(practice());
+  });
+
+  it('distinguishes guarding, breaking guard and a missed blow', () => {
+    const strike = (gap: number, heavy: boolean) => {
+      const state = practice();
+      state.fighters[1].x = state.fighters[0].x + gap;
+      const events = [];
+      for (let i = 0; i < 19; i++) {
+        events.push(...stepMatch(state, [
+          { ...createEmptyInput(), attackPressed: i === 0, down: heavy }, { ...createEmptyInput(), down: true },
+        ]));
+      }
+      return events.filter((e) => e.type === 'contact');
+    };
+    expect(strike(34, false)).toMatchObject([{ outcome: 'block' }]);
+    expect(strike(34, true)).toMatchObject([{ outcome: 'break' }]);
+    expect(strike(250, false)).toEqual([]);
+  });
+});
+
+describe('on-demand playback', () => {
+  it.each(FIGHTER_ROSTER)('starts every $name move in the selected form through combat input', (config) => {
+    const live = practice();
+    for (const awake of [false, true]) {
+      for (const move of Object.values(fighterForm(config, awake).moves)) {
+        const { tape, cue } = demonstrate(live, config, awake, move.id);
+        const f = tape.restore(cue).fighters[0];
+        expect(f.currentMove).toBe(move);
+        expect(f.moveAwakened).toBe(awake || move.id === 'burst');
+        expect(tape.at(cue).attackStarted).toBe(true);
+        expect(tape.restore(tape.last).fighters[0].currentMove).toBeNull();
+      }
+    }
+    expect(() => demonstrate(live, config, true, 'burst')).toThrow(DemonstrationError);
+    expect(live).toEqual(practice());
+  });
+
+  it('keeps the lead-in to the fifth normal available before the requested move', () => {
+    const state = practice();
+    const { tape, cue } = demonstrate(state, state.fighters[0].config, false, 'light5');
+    expect(tape.restore(cue - 1).fighters[0].currentMove?.id).toBe('light4');
+    expect(tape.restore(cue).fighters[0].comboCount).toBe(4);
+    expect(tape.restore(tape.last).fighters[0].comboCount).toBe(5);
+  });
+
+  it('keeps diagonal air shots in reach of a short target without bypassing the jump', () => {
+    const state = createMatchState({
+      mode: 'training', aiDifficulty: 'normal',
+      p1Config: getFighterById('siheng'), p2Config: getFighterById('zhiyuan'),
+      p1Assist: XUANFENG_ASSIST, p2Assist: PANYAN_ASSIST,
+    });
+    const { tape, cue } = demonstrate(state, state.fighters[0].config, true, 'airSpecial');
+    expect(tape.restore(cue - 1).fighters[0].state).toBe('jump');
+    expect(tape.restore(tape.last).fighters[1].hp).toBeLessThan(state.fighters[1].hp);
+  });
+});

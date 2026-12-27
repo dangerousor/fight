@@ -1,7 +1,9 @@
-import { GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from '../../engine/finishers';
-import { BURST_FRAMES, type FighterConfig, type HitboxSpec } from '../../engine/types';
-import { form, hit, shot, skill, step } from './kit';
-import { comboLinks } from './links';
+import { GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from '../../../engine/finishers';
+import { BURST_FRAMES, type FighterConfig, type HitboxSpec } from '../../../engine/types';
+import { form, hit, shot, skill, step } from '../kit';
+import { comboLinks } from '../links';
+import { art } from './art';
+import { sounds } from './sounds';
 
 const METEORS: HitboxSpec[] = Array.from({ length: 10 }, (_, i) => ({
   id: `meteor${i}`, startFrame: METEOR_START + i * 3, endFrame: METEOR_START + i * 3 + 1,
@@ -69,6 +71,7 @@ export const XINGKAI_CONFIG: FighterConfig = {
   archetype: '音速连拳 · 回旋投技',
   description: '高速拳打接近身投。肩甲展环后，可以借飞环回程绕到对手身后。',
   theme: 'star',
+  burstEffect: 'starBurst',
   awakened: halo,
   maxHp: 980,
   walkSpeed: 3.45,
@@ -149,7 +152,14 @@ export const XINGKAI_CONFIG: FighterConfig = {
     burst: '肩甲展环，折返压制与追投',
   },
   moves: {
-    ...comboLinks('star'),
+    ...comboLinks({
+      color: '#67e8ff', glow: '#e0f7ff', projectile: 'starOrb', impact: 'starBurst',
+      reach: 0, stride: 0, speed: 8.3, fourth: 32, fifth: 65,
+      names: {
+        light4: '旋步勾拳', light5: '坠星穿拳', drive: '双星追击', cross: '流星绕背', airFollow: '空旋腿', airSpike: '流星俯冲',
+        waveRise: '升弧星芒', waveSkim: '切地星弧', waveRush: '逐光突刺', waveRetreat: '折光双闪',
+      },
+    }),
     light1: {
       id: 'light1',
       displayName: '疾风刺拳',
@@ -621,7 +631,7 @@ export const XINGKAI_CONFIG: FighterConfig = {
       ],
       sfxEvents: [
         { frame: 2, sfx: 'dash' }, { frame: 7, sfx: 'barrageTick' }, { frame: 19, sfx: 'barrageTick' },
-        { frame: 33, sfx: 'charge' }, { frame: METEOR_FINISH, sfx: 'cometImpact' },
+        { frame: 33, sfx: 'charge', charge: true }, { frame: METEOR_FINISH, sfx: 'cometImpact' },
       ],
       hitboxes: [
         ...METEORS,
@@ -709,3 +719,5 @@ export const XINGKAI_CONFIG: FighterConfig = {
     },
   },
 };
+
+export const XINGKAI = { config: XINGKAI_CONFIG, art, sounds };

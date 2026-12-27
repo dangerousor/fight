@@ -1,8 +1,10 @@
-import { VOLLEY_CAST, VOLLEY_RELEASE } from '../../engine/finishers';
-import type { FighterPalette, HitboxSpec } from '../../engine/types';
-import { choreograph } from './choreography';
-import { echoStrike, sageDive, shurikenRelease, swiftPalm, tailBlades, twinPalm, unfold, volleyPoses } from './kiteFrames';
-import { fighter, form, hit, shot, skill, step } from './kit';
+import { VOLLEY_CAST, VOLLEY_RELEASE } from '../../../engine/finishers';
+import type { FighterPalette, HitboxSpec } from '../../../engine/types';
+import { choreograph } from '../choreography';
+import { echoStrike, sageDive, shurikenRelease, staging, swiftPalm, tailBlades, twinPalm, volleyPoses } from './frames';
+import { fighter, form, hit, shot, skill, step } from '../kit';
+import { art } from './art';
+import { sounds } from './sounds';
 
 const paletteP1: FighterPalette = {
   skin: '#ffd4b1', skinShadow: '#c27758', hair: '#ffe036', hairHighlight: '#fff67b',
@@ -69,33 +71,34 @@ const swift = form('normal', {
   super1: skill('风遁·螺旋手里剑', '分身协力投出，命中卷起两拍再击飞', 57, {
     superFreezeFrames: 24, sfxEvents: [{ frame: 2, sfx: 'echoIn' }],
     projectiles: [shot('windShuriken', '#58cfff', shurikenRelease.windShuriken, 9, 85, {
-      hitsRemaining: 3, hitIntervalFrames: 12, hold: { damage: 24, hitstop: 4, sfx: 'windCut' },
+      hitsRemaining: 3, hitIntervalFrames: 12, hold: { damage: 24, hitstop: 4, sfx: 'windCut', impact: 'windCut' },
       width: 50, height: 36, hitstop: 9, knockdown: true, knockbackX: 8, knockbackY: -6,
     })],
   }),
   superUp: skill('仙法·超大玉螺旋多连丸', '分身携巨丸从上方轮番压下，封住落点', 76, {
     ultimate: 'sageRain', targetRange: 280, superFreezeFrames: 26, showSkillBanner: false,
-    sfxEvents: [{ frame: 2, sfx: 'spiralCharge' }, { frame: 42, sfx: 'windRise' }],
+    sfxEvents: [{ frame: 2, sfx: 'spiralCharge', charge: true }, { frame: 42, sfx: 'windRise', charge: true }],
     hitboxes: [13, 24, 35, 47].map((frame, i) => hit(frame, 32, [50, 48, 59, 125][i], {
       endFrame: frame + 8, echo: sageDive(frame, i % 2 === 1, [22, 25, 27, 36][i]),
       knockbackX: i === 3 ? 7 : 0.22, knockbackY: i === 3 ? 14 : 5, knockdown: i === 3,
       hitstop: i === 3 ? 11 : 4, sfx: i === 3 ? 'sageCrash' : 'spiralHit',
+      impact: i === 3 ? 'sageCrash' : 'spiralBurst',
     })),
   }),
   superDown: skill('仙法·超尾兽螺旋手里剑', '八个分身齐投，本体第九枚引爆风柱', VOLLEY_RELEASE + 53, {
     ultimate: 'beastVolley', groundOnly: true, targetRange: 440, superFreezeFrames: 32, showSkillBanner: false,
-    sfxEvents: [{ frame: 9, sfx: 'echoBurst' }, { frame: VOLLEY_CAST - 22, sfx: 'volleyRise' },
+    sfxEvents: [{ frame: 9, sfx: 'echoBurst' }, { frame: VOLLEY_CAST - 22, sfx: 'volleyRise', charge: true },
       { frame: VOLLEY_CAST, sfx: 'volleyThrow' }],
     projectiles: [
       ...tailBlades.map(([color, rim, delay, flight], index) =>
         shot('tailedShuriken', color, VOLLEY_CAST + delay, 0, 22, {
           volleyIndex: index, lifeFrames: flight + 2, width: 44, height: 30, colorSecondary: rim,
           offsetX: volleyPoses.cast.hand[0] + 7, offsetY: volleyPoses.cast.hand[1] - 3,
-          knockbackX: 0.22, hitstop: 2, chipDamage: 2, sfx: undefined, impactSfx: 'tailHit',
+          knockbackX: 0.22, hitstop: 2, chipDamage: 2, sfx: undefined, impactSfx: 'tailHit', impact: 'windCut',
         })),
       shot('tailedShuriken', '#39cdff', VOLLEY_RELEASE, 0, 218, {
         volleyIndex: tailBlades.length, lifeFrames: 35, width: 70, height: 44, chipDamage: 20,
-        hitstop: 13, knockdown: true, knockbackX: 8.5, knockbackY: -10, sfx: 'shurikenThrow', impactSfx: 'tailStorm',
+        hitstop: 13, knockdown: true, knockbackX: 8.5, knockbackY: -10, sfx: 'shurikenThrow', impactSfx: 'tailStorm', impact: 'tailStorm',
       }),
     ],
   }),
@@ -150,7 +153,7 @@ const paired = form('awakened', {
   super1: skill('熔遁·螺旋手里剑', '熔岩风刃快速连切，碎裂后击飞', 51, {
     superFreezeFrames: 22,
     projectiles: [shot('lavaShuriken', '#ff6129', shurikenRelease.lavaShuriken, 11, 70, {
-      hitsRemaining: 3, hitIntervalFrames: 9, hold: { damage: 18, hitstop: 3, sfx: 'windCut' },
+      hitsRemaining: 3, hitIntervalFrames: 9, hold: { damage: 18, hitstop: 3, sfx: 'windCut', impact: 'windCut' },
       impactSfx: 'lavaBreak',
       width: 56, height: 40, hitstop: 7, knockdown: true, knockbackX: 9, knockbackY: -7,
     })],
@@ -164,7 +167,7 @@ const paired = form('awakened', {
   superDown: skill('尾兽玉螺旋手里剑', '暗色核心卷住对手，收缩后爆开', 69, {
     groundOnly: true, superFreezeFrames: 27,
     projectiles: [shot('beastShuriken', '#a66bff', shurikenRelease.beastShuriken, 9.5, 87, {
-      hitsRemaining: 3, hitIntervalFrames: 15, hold: { damage: 21, hitstop: 4, sfx: 'windCut' },
+      hitsRemaining: 3, hitIntervalFrames: 15, hold: { damage: 21, hitstop: 4, sfx: 'windCut', impact: 'windCut' },
       impactSfx: 'beastBreak',
       width: 66, height: 48, hitstop: 11, knockdown: true, knockbackX: 10, knockbackY: -7,
     })],
@@ -178,4 +181,6 @@ export const ZHIYUAN_CONFIG = choreograph(fighter({
   dashSpeed: 10.6, dashFrames: 10, hurtboxWidth: 24, hurtboxHeight: 48,
   paletteP1, burstPalette,
   paletteP2: { ...paletteP1, outfitPrimary: '#48bbf2', outfitShadow: '#245395', accent: '#ff6b7b', accentGlow: '#cdf7ff' },
-}, swift, paired, '六道仙人模式', '九喇嘛金焰过渡到六道外衣与求道玉'), swiftPalm, twinPalm, unfold, 'echoBurst');
+}, swift, paired, '六道仙人模式', '九喇嘛金焰过渡到六道外衣与求道玉'), swiftPalm, twinPalm, staging);
+
+export const ZHIYUAN = { config: ZHIYUAN_CONFIG, art, sounds };

@@ -1,5 +1,6 @@
-import type { FighterPalette } from '../../engine/types';
-import { fighter, form, hit, shot, skill, step } from './kit';
+import type { FighterPalette } from '../../../engine/types';
+import { fighter, form, hit, shot, skill, step } from '../kit';
+import { art } from './art';
 
 const paletteP1: FighterPalette = {
   skin: '#d4a279', skinShadow: '#845235', hair: '#192d33', hairHighlight: '#568b85',
@@ -106,9 +107,12 @@ const turret = form('awakened', {
 
 export const YAOLEI_CONFIG = fighter({
   id: 'yaolei', name: '曜垒', title: '棱镜卫士', theme: 'prism',
+  burstEffect: 'dashRing',
   archetype: '塔盾推进 · 肩炮封线', description: '重盾挡在身前逼退对手。开匣后肩炮分路，压制地面和空中。',
   maxHp: 1070, walkSpeed: 2.8, jumpVelocity: -10.4, doubleJumpVelocity: -9,
   dashSpeed: 8.7, dashFrames: 11, hurtboxWidth: 28, hurtboxHeight: 48,
   paletteP1, burstPalette,
   paletteP2: { ...paletteP1, outfitPrimary: '#879ecd', outfitShadow: '#25365e', outfitSecondary: '#322854', accent: '#dfa7ff' },
 }, shield, turret, '开匣', '盾瓣展开，肩炮分路射击');
+
+export const YAOLEI = { config: YAOLEI_CONFIG, art };

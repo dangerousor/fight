@@ -1,5 +1,6 @@
-import type { FighterPalette } from '../../engine/types';
-import { fighter, form, hit, shot, skill, step } from './kit';
+import type { FighterPalette } from '../../../engine/types';
+import { fighter, form, hit, shot, skill, step } from '../kit';
+import { art } from './art';
 
 const paletteP1: FighterPalette = {
   skin: '#bd8060', skinShadow: '#754235', hair: '#2a214a', hairHighlight: '#836d9c',
@@ -104,9 +105,12 @@ const rails = form('awakened', {
 
 export const SIHENG_CONFIG = fighter({
   id: 'siheng', name: '司衡', title: '磁轨测绘师', theme: 'magnet',
+  burstEffect: 'dashRing',
   archetype: '定点牵引 · 双轨推拉', description: '用磁尺控制对手的落点。双轨展开后，吸引和排斥交替生效。',
   maxHp: 965, walkSpeed: 3.1, jumpVelocity: -10.7, doubleJumpVelocity: -9.6,
   dashSpeed: 9.4, dashFrames: 10, hurtboxWidth: 25, hurtboxHeight: 48,
   paletteP1, burstPalette,
   paletteP2: { ...paletteP1, outfitPrimary: '#f3a342', outfitShadow: '#874927', outfitSecondary: '#552539', accent: '#aeffff' },
 }, magnet, rails, '双轨', '浮轨展开，吸引和排斥交替');
+
+export const SIHENG = { config: SIHENG_CONFIG, art };

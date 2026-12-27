@@ -295,6 +295,22 @@ describe('BVN 6-button fighting engine', () => {
     }
   });
 
+  it('lets a fighter change the impact voice independently of its contact artwork', () => {
+    const moves = ZHEFENG_CONFIG.moves;
+    const cut = moves.specialForward;
+    const hitboxes = cut.hitboxes.map((hit) => ({ ...hit, sfx: 'hitLight' as const }));
+    const state = makeFightingState({
+      ...ZHEFENG_CONFIG, moves: { ...moves, specialForward: { ...cut, hitboxes } },
+    });
+    const [actor, target] = state.fighters;
+    target.x = actor.x + 56;
+    const events = advance(state, 10, { right: true, specialPressed: true });
+    expect(events.some((e) => e.sfx === 'hitLight')).toBe(true);
+    expect(state.vfx.find((v) => v.impact)).toMatchObject({
+      kind: 'edgeSpark', fighterSlot: target.slot, impact: { ownerSlot: actor.slot },
+    });
+  });
+
   it('keeps the short and long contacts through hitstop and expiry; blocking replaces both impacts', () => {
     for (const block of [false, true]) {
       const state = makeFightingState(ZHEFENG_CONFIG);

@@ -1,6 +1,6 @@
-import { VOLLEY_RELEASE } from '../../engine/finishers';
-import type { EchoStrike, FighterPose, Joint, PoseTrack, ShurikenKind, StrikePart } from '../../engine/types';
-import { recoil, type Choreography } from './choreography';
+import { VOLLEY_CLONES, VOLLEY_RELEASE } from '../../../engine/finishers';
+import type { EchoStrike, FighterPose, Joint, PoseTrack, ShurikenKind, StrikePart } from '../../../engine/types';
+import { recoil, type Choreography, type Staging } from '../choreography';
 
 function palm(hip: Joint, shoulder: Joint, frontFoot: Joint, backFoot: Joint,
   hand: Joint, offHand: Joint, wind: number): FighterPose {
@@ -233,7 +233,34 @@ export const twinPalm: Choreography = {
   },
 };
 
-export const unfold: PoseTrack = [
-  [1, fold], [3, seal], [4, { ...seal, kurama: true }], [8, { ...sky, kurama: true }],
-  [13, { ...wait, kurama: true }], [18, { ...ready, kurama: true }], [22, crouch], [26, sageLow], [31, sage],
-];
+export const staging: Staging = {
+  burst: [
+    [1, fold], [3, seal], [4, { ...seal, kurama: true }], [8, { ...sky, kurama: true }],
+    [13, { ...wait, kurama: true }], [18, { ...ready, kurama: true }], [22, crouch], [26, sageLow], [31, sage],
+  ],
+  burstSound: 'echoBurst',
+  prepare(track) {
+    const charge = track.find(([, pose]) => pose.chakra);
+    if (charge) return { frame: charge[0], sfx: 'spiralCharge', charge: true };
+  },
+  launch(move, shot, [frame, pose, part], cues) {
+    if (shot.volleyIndex !== undefined) {
+      if (shot.lifeFrames <= 2 || shot.volleyIndex < 0 || shot.volleyIndex > VOLLEY_CLONES || !move.targetRange) {
+        throw new Error(`${move.displayName}: invalid volley arc`);
+      }
+      if (shot.volleyIndex < VOLLEY_CLONES) return shot;
+      if (!pose.chakra || part !== 'chakra' || frame !== shot.frame) throw new Error(`${move.displayName}: missing final throw`);
+      const [offsetX, offsetY] = pose.chakra.center;
+      return { ...shot, offsetX, offsetY };
+    }
+    if (part !== 'chakra' || pose.chakra?.kind !== shot.kind || frame !== shot.frame) {
+      throw new Error(`${move.displayName}: missing release at ${shot.frame}`);
+    }
+    const [x, y] = pose.chakra.center;
+    cues.push({ frame: shot.frame - 12, sfx: 'windRise', charge: true });
+    return {
+      ...shot, offsetX: x - shot.vx, offsetY: y - shot.vy,
+      sfx: 'shurikenThrow', impactSfx: shot.impactSfx ?? 'vortexHit', impact: shot.impact ?? 'windVortex',
+    };
+  },
+};

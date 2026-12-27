@@ -3,11 +3,11 @@ import {
   renderFighterFrameCanvas,
   type AssistVisualStyle,
 } from '../content/pixelPainter';
-import { renderPose } from '../content/duelArt';
+import { fighterArt } from '../content/fighters';
+import duelPortraits from '../content/duelPortraits.png';
 import type { AssistConfig, FighterAnimKey, FighterConfig, FighterPose, MoveDef, Stances } from './types';
 import { fighterForm, fighterPalette } from './forms';
 import { poseIndex } from './poses';
-import { BLINK_FRAME, CORE_RELEASE, GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from './finishers';
 
 export interface SpriteAnimation {
   frames: HTMLCanvasElement[];
@@ -53,50 +53,28 @@ const ANIM_SPECS: Record<FighterAnimKey, { count: number; ticks: number; loop: b
   victory: { count: 3, ticks: 10, loop: true },
 };
 
-function superFrame(move: MoveDef, frame: number, count: number): number {
-  switch (move.ultimate) {
-    case 'technique': {
-      const release = Math.min(move.hitboxes[0]?.startFrame ?? move.totalFrames, move.projectiles?.[0]?.frame ?? move.totalFrames);
-      if (frame < release) return frame < release / 2 ? 0 : 1;
-      return Math.min(count - 1, 2 + Math.floor((frame - release) * (count - 2) / (move.totalFrames - release)));
-    }
-    case 'blinkBlast':
-      if (frame < BLINK_FRAME) return Math.floor(frame / 4);
-      if (frame < 16) return 3;
-      if (frame < 33) return 4 + Math.floor(frame / 3) % 3;
-      return frame < 40 ? 7 : 8;
-    case 'skyCore':
-      if (frame < CORE_RELEASE) return Math.min(2, Math.floor(frame / 5));
-      return Math.min(6, 3 + Math.floor((frame - CORE_RELEASE) / 5));
-    case 'meteorRush':
-      if (frame < METEOR_START) return frame < 4 ? 0 : 1;
-      if (frame < METEOR_FINISH - 6) return 2 + Math.floor(frame / 2) % 4;
-      return frame < METEOR_FINISH ? 6 : frame < METEOR_FINISH + 9 ? 7 : 8;
-    case 'spiralThrow':
-      if (frame <= GRAB_END) return frame < 4 ? 0 : 1;
-      if (frame < THROW_IMPACT) return frame < 23 ? 2 : 3;
-      return Math.min(6, 4 + Math.floor((frame - THROW_IMPACT) / 6));
-    default:
-      throw new Error(`Missing ultimate animation for ${move.displayName}`);
+function superFrame(config: FighterConfig, move: MoveDef, frame: number, count: number): number {
+  const { model } = fighterArt(config);
+  if (model.kind === 'clips' && move.ultimate) {
+    const custom = model.superFrames?.[move.ultimate];
+    if (custom) return custom(frame);
   }
+  if (move.ultimate !== 'technique') throw new Error(`${config.name}：缺少必杀动画 ${move.displayName}`);
+  const release = Math.min(move.hitboxes[0]?.startFrame ?? move.totalFrames, move.projectiles?.[0]?.frame ?? move.totalFrames);
+  if (frame < release) return frame < release / 2 ? 0 : 1;
+  return Math.min(count - 1, 2 + Math.floor((frame - release) * (count - 2) / (move.totalFrames - release)));
 }
 
-/**
- * Manages procedural sprite-sheet caching and optional external PNG overrides.
- * Swapping in custom PNG sprite sheets later only requires setting `externalSpriteUrl`
- * on a FighterConfig — no combat or renderer code changes needed.
- */
 export class SpriteBank {
   readonly duelPortraits = typeof Image === 'undefined' ? undefined : new Image();
   private fighterCache = new Map<string, FighterSpriteSet>();
   private poseCache = new WeakMap<FighterPose, Map<string, HTMLCanvasElement>>();
   private assistCache = new Map<string, { idle: HTMLCanvasElement; action: HTMLCanvasElement }>();
-  private externalImages = new Map<string, HTMLImageElement>();
 
   constructor() {
     if (this.duelPortraits) {
       this.duelPortraits.onerror = () => console.error('角色特写图集加载失败');
-      this.duelPortraits.src = new URL('../content/duelPortraits.png', import.meta.url).href;
+      this.duelPortraits.src = duelPortraits;
     }
   }
 
@@ -104,21 +82,13 @@ export class SpriteBank {
     return config.theme === 'wind' ? 'ninja' : 'guardian';
   }
 
-  preloadExternal(config: FighterConfig): void {
-    if (!config.externalSpriteUrl || typeof Image === 'undefined') return;
-    if (this.externalImages.has(config.id)) return;
-    const img = new Image();
-    img.src = config.externalSpriteUrl;
-    img.onload = () => {
-      this.externalImages.set(config.id, img);
-    };
-  }
-
   private getFighterSet(config: FighterConfig, useAltPalette: boolean, isBurst: boolean): FighterSpriteSet {
     const key = `${config.id}:${useAltPalette ? 'alt' : 'base'}:${isBurst ? 'burst' : 'norm'}`;
     const existing = this.fighterCache.get(key);
     if (existing) return existing;
 
+    const { model } = fighterArt(config);
+    if (model.kind !== 'clips') throw new Error(`${config.name}：缺少站姿表`);
     const pal = fighterPalette(config, useAltPalette, isBurst);
     const set = {} as FighterSpriteSet;
 
@@ -129,7 +99,7 @@ export class SpriteBank {
         // Opening selection or triggering burst shouldn't rasterize every attack.
         get frames() {
           return frames ??= Array.from({ length: spec.count }, (_, i) =>
-            renderFighterFrameCanvas(config.theme, pal, animKey, i, isBurst));
+            renderFighterFrameCanvas(model, pal, animKey, i, isBurst));
         },
         frameTicks: spec.ticks,
         loop: spec.loop,
@@ -142,7 +112,9 @@ export class SpriteBank {
 
   getPoseFrame(config: FighterConfig, pose: FighterPose, alternate: boolean, awake: boolean, echo = false): HTMLCanvasElement {
     // A finisher borrows the outfit, never the awakened moves or damage multiplier.
-    awake = awake || pose.finisher === 'horn' || pose.finisher === 'sixPaths';
+    const { model } = fighterArt(config);
+    if (model.kind !== 'poses') throw new Error(`${config.name}：未定义姿势画法`);
+    awake = awake || model.borrowsOutfit(pose);
     const key = `${config.id}:${alternate}:${awake}:${echo}`;
     let variants = this.poseCache.get(pose);
     if (!variants) {
@@ -152,7 +124,7 @@ export class SpriteBank {
     const cached = variants.get(key);
     if (cached) return cached;
     const p = fighterPalette(config, alternate, awake);
-    const sprite = renderPose(pose, p, awake, echo);
+    const sprite = model.paint(pose, p, awake, echo);
     variants.set(key, sprite);
     return sprite;
   }
@@ -182,7 +154,9 @@ export class SpriteBank {
     const set = this.getFighterSet(config, useAltPalette, isBurst);
     const clip = set[anim];
     const moves = form.moves;
-    if (anim === 'superUp' || anim === 'superDown') return clip.frames[superFrame(moves[anim], stateFrame, clip.frames.length)];
+    if (anim === 'superUp' || anim === 'superDown') {
+      return clip.frames[superFrame(config, move ?? moves[anim], stateFrame, clip.frames.length)];
+    }
     if (anim === 'light1' || anim === 'light2' || anim === 'light3' || anim === 'light4' || anim === 'light5' ||
         anim === 'upAttack' || anim === 'downAttack' || anim === 'airAttack' || anim === 'airFollow' || anim === 'airSpike') {
       const hit = moves[anim].hitboxes[0];

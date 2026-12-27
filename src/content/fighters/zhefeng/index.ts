@@ -1,8 +1,10 @@
-import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../engine/finishers';
-import type { FighterPalette } from '../../engine/types';
-import { blackMoonFrames, heavyBlade, splitBlade, unseal } from './bladeFrames';
-import { choreograph } from './choreography';
-import { fighter, form, hit, shot, skill, step } from './kit';
+import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../../engine/finishers';
+import type { FighterPalette } from '../../../engine/types';
+import { blackMoonFrames, heavyBlade, splitBlade, staging } from './frames';
+import { choreograph } from '../choreography';
+import { fighter, form, hit, shot, skill, step } from '../kit';
+import { art } from './art';
+import { sounds } from './sounds';
 
 const steel = '#ffd54b';
 const ember = '#ffb71b';
@@ -59,7 +61,7 @@ const longBlade = form('normal', {
   }),
   super1: skill('黑月牙天冲', '下劈、反挑，蓄力后以第三道月牙击飞', 135, {
     superFreezeFrames: 32,
-    sfxEvents: [{ frame: 1, sfx: 'bladeGather' }, { frame: blackMoonFrames[2] - 29, sfx: 'bladeGather' }],
+    sfxEvents: [{ frame: 1, sfx: 'bladeGather', charge: true }, { frame: blackMoonFrames[2] - 29, sfx: 'bladeGather', charge: true }],
     projectiles: [
       shot('blackGetsuga', '#ff324b', blackMoonFrames[0], 12, 28, {
         width: 42, height: 59, lifeFrames: 51, hitstop: 6, hitstun: 43, knockbackX: 2.2,
@@ -79,20 +81,20 @@ const longBlade = form('normal', {
     hitboxes: [
       hit(TENSA_LIFT, 68, 82, {
         offsetX: 0, offsetY: -58, width: 68, height: 116, launches: true, knockbackY: -8.2, knockbackX: 0.6,
-        hitstun: 30, hitstop: 6, sfx: 'bladeHit', sparkColor: '#99efff',
+        hitstun: 30, hitstop: 6, sfx: 'bladeHit', impact: 'edgeSpark', sparkColor: '#99efff',
       }),
       hit(TENSA_SPLIT, 86, 192, {
         offsetX: 0, offsetY: -99, width: 86, height: 198, knockdown: true, knockbackY: -10.8, knockbackX: 5.4,
-        hitstop: 12, sfx: 'skyCut', sparkColor: '#76dfff',
+        hitstop: 12, sfx: 'skyCut', impact: 'edgeSpark', sparkColor: '#76dfff',
       }),
     ],
   }),
   superDown: skill('王虚的闪光 × 月牙天冲', '独角显现，虚闪融入巨型月牙，命中后裂开', 95, {
     ultimate: 'royalGetsuga', groundOnly: true, aiRange: 620, superFreezeFrames: 32, showSkillBanner: false,
-    sfxEvents: [{ frame: 1, sfx: 'bladeSplit' }, { frame: 10, sfx: 'royalCharge' }],
+    sfxEvents: [{ frame: 1, sfx: 'bladeSplit' }, { frame: 10, sfx: 'royalCharge', charge: true }],
     projectiles: [shot('royalGetsuga', '#ff2148', ROYAL_RELEASE, 12, 206, {
       width: 88, height: 136, lifeFrames: 65, hitsRemaining: 2, hitIntervalFrames: 8,
-      hold: { damage: 68, hitstop: 8, sfx: 'royalCut' }, impactSfx: 'royalBreak',
+      hold: { damage: 68, hitstop: 8, sfx: 'royalCut', impact: 'royalCut' }, impactSfx: 'royalBreak', impact: 'skyRift',
       hitstop: 13, knockdown: true, knockbackX: 10, knockbackY: -9.2,
     })],
   }),
@@ -144,9 +146,9 @@ const paired = form('awakened', {
     ],
   }),
   super1: skill('月牙十字冲·全力', '横纵合击，命中后十字停驻再爆开', 58, {
-    superFreezeFrames: 25, sfxEvents: [{ frame: 1, sfx: 'bladeGather' }],
+    superFreezeFrames: 25, sfxEvents: [{ frame: 1, sfx: 'bladeGather', charge: true }],
     projectiles: [shot('getsugaCross', ember, 24, 12, 76, {
-      width: 72, height: 72, hitsRemaining: 2, hitIntervalFrames: 18, hold: { damage: 26, hitstop: 5, sfx: 'crossLock' },
+      width: 72, height: 72, hitsRemaining: 2, hitIntervalFrames: 18, hold: { damage: 26, hitstop: 5, sfx: 'crossLock', impact: 'edgeSpark' },
       hitstop: 10, knockdown: true, knockbackX: 9, knockbackY: -6,
     })],
   }),
@@ -169,4 +171,6 @@ export const ZHEFENG_CONFIG = choreograph(fighter({
   paletteP2: { ...paletteP1, outfitPrimary: '#354b85', outfitShadow: '#172550', outfitSecondary: '#668bc2', accent: '#68e2fb' },
   burstPalette: { ...paletteP1, outfitPrimary: '#182136', outfitShadow: '#0a0e1a', outfitSecondary: '#39455d',
     accent: '#ae2725', auraPrimary: ember, auraSecondary: '#fff6ca' },
-}, longBlade, paired, '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲'), heavyBlade, splitBlade, unseal, 'bladeSplit');
+}, longBlade, paired, '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲'), heavyBlade, splitBlade, staging);
+
+export const ZHEFENG = { config: ZHEFENG_CONFIG, art, sounds };
