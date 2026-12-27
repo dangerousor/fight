@@ -1,3 +1,5 @@
+import { drawChakraCloak, drawHeldChakra, drawSmoke, drawVortex } from '../content/chakraArt';
+import { windAssist } from '../content/fighters/kiteFrames';
 import { drawFinisher, drawTrace, drawUltimateIntro, drawWeaponShot } from '../content/finisherArt';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
@@ -32,7 +34,7 @@ function clamp(v: number, min: number, max: number): number {
 function behindFighters(v: VfxEntity): boolean {
   // Keep the silhouette visible through impact freezes and ground eruptions.
   return v.kind === 'dashAfterimage' || v.kind === 'groundCrack' || v.kind === 'dust' ||
-    v.kind === 'flamePillar' || v.kind === 'explosion';
+    v.kind === 'flamePillar' || v.kind === 'explosion' || v.kind === 'windVortex' || v.kind === 'crossRift';
 }
 
 function overlayRow(state: MatchState, cam: StageCamera, left: number, width: number, rows: number[]): number {
@@ -50,8 +52,11 @@ export function frameFighters(fighters: MatchState['fighters'], previous?: Stage
   const margin = (f: FighterRuntime) => f.config.theme === 'blade' ? 79 : f.config.theme === 'chime' ? 53 : 36;
   let left = Math.min(a.x - margin(a), b.x - margin(b));
   let right = Math.max(a.x + margin(a), b.x + margin(b));
-  const headroom = (f: FighterRuntime) =>
-    f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT ? 121 : f.config.theme === 'blade' ? 92 : 62;
+  const headroom = (f: FighterRuntime) => {
+    if (f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT) return 121;
+    if (f.currentMove?.projectiles?.[0]?.kind.endsWith('Shuriken')) return 90;
+    return f.config.theme === 'blade' ? 92 : 62;
+  };
   let top = Math.min(a.y - headroom(a), b.y - headroom(b));
   for (const fighter of fighters) {
     for (const hit of fighter.currentMove?.hitboxes ?? []) {
@@ -208,16 +213,16 @@ export class PixelRenderer {
   }
 
   private drawEchoes(ctx: CanvasRenderingContext2D, f: FighterRuntime): void {
-    if (f.config.theme === 'kite' && f.currentMove?.id === 'burst' && f.stateFrame >= 4 && f.stateFrame < 24) {
-      const t = (f.stateFrame - 4) / 20;
-      const spread = this.reducedMotion ? 36 : 12 + 34 * Math.sin(Math.PI * t);
-      const sprite = this.sprites.getFighterFrame(f.config, 'dash', f.stateFrame, f.useAltPalette, true);
+    if (f.currentMove?.projectiles?.[0]?.kind === 'windShuriken' && f.stateFrame <= 12) {
       for (const dir of [-1, 1]) {
+        const pose = windAssist[(Math.floor(f.stateFrame / 3) + (dir === 1 ? 0 : 1)) % 2];
+        const sprite = this.sprites.getPoseFrame(f.config, pose, f.useAltPalette, false, true);
         ctx.save();
-        ctx.translate(f.x + spread * dir, f.y);
-        ctx.scale(dir, 1);
-        ctx.globalAlpha = 0.6 * (1 - t);
+        ctx.translate(f.x + (11 - dir * 33) * f.facing, f.y);
+        ctx.scale(dir * f.facing, 1);
+        ctx.globalAlpha = Math.min(0.96, (13 - f.stateFrame) / 4);
         drawFighterSprite(ctx, sprite);
+        drawSmoke(ctx, Math.min(f.stateFrame - 1, 12 - f.stateFrame), this.reducedMotion);
         ctx.restore();
       }
     }
@@ -227,27 +232,18 @@ export class PixelRenderer {
       const { x, y, facing, track, age, remaining } = echo;
       const pose = track[poseIndex(track, f.stateFrame)][1];
       const sprite = this.sprites.getPoseFrame(f.config, pose, f.useAltPalette, f.moveAwakened, true);
-      const color = f.useAltPalette ? '#ffb8ee' : '#99ffdf';
+      const color = f.moveAwakened ? '#ffe77b' : '#d2f2ff';
       ctx.save();
       ctx.fillStyle = 'rgba(6,26,36,0.34)';
       ctx.fillRect(x - 10, GROUND_Y - 1, 20, 2);
       ctx.translate(Math.round(x), Math.round(y));
       ctx.scale(facing, 1);
       drawTrace(ctx, track, f.stateFrame, color, this.reducedMotion);
-      const opacity = Math.min(1, (age + 1) / 3, remaining / 5);
-      if (!this.reducedMotion && opacity < 1) {
-        ctx.fillStyle = color;
-        for (let i = 0; i < 9; i++) {
-          const u = ((i * 37) % 29 - 14) * (2 - opacity);
-          const v = -i * 5 - 10 + (i % 3 - 1) * 8 * (1 - opacity);
-          ctx.fillRect(u, v, 4, 2);
-        }
-        ctx.beginPath();
-        for (let i = 0; i < 12; i++) ctx.rect(-44, -60 + i * 5, 88, Math.ceil(5 * opacity));
-        ctx.clip();
-      }
-      ctx.globalAlpha = 0.83 * opacity;
+      ctx.globalAlpha = Math.min(0.96, (age + 1) / 3, remaining / 4);
       drawFighterSprite(ctx, sprite);
+      drawHeldChakra(ctx, pose, f.stateFrame, this.reducedMotion);
+      ctx.globalAlpha = 1;
+      drawSmoke(ctx, Math.min(age, remaining), this.reducedMotion);
       ctx.restore();
     }
   }
@@ -261,7 +257,8 @@ export class PixelRenderer {
     ctx.fillRect(Math.round(f.x - shadowW / 2), GROUND_Y - 2, shadowW, 4);
 
     // Burst mode glowing aura behind fighter!
-    if (f.burstFrames > 0) {
+    const aura = f.config.stances ? awakenedPose(f) && (f.currentMove?.id !== 'burst' || f.stateFrame >= 4) : f.burstFrames > 0;
+    if (aura) {
       this.drawBurstAura(ctx, f, this.reducedMotion ? 0 : frameCount);
     }
 
@@ -294,6 +291,13 @@ export class PixelRenderer {
     }
     drawFighterSprite(ctx, sprite);
     ctx.filter = 'none';
+    const track = f.currentMove?.track;
+    if (track) {
+      const [, pose, part] = track[poseIndex(track, f.stateFrame)];
+      if (part !== 'chakra' || pose.chakra?.kind === 'rasengan') {
+        drawHeldChakra(ctx, pose, f.stateFrame, this.reducedMotion);
+      }
+    }
     ctx.restore();
 
     // Pixel Guard Shield arc when blocking
@@ -366,8 +370,13 @@ export class PixelRenderer {
         ctx.fillRect(sx - 2, sy, 5, 1);
         ctx.fillRect(sx, sy - 2, 1, 5);
       }
-    } else if (f.config.stances) {
-      const blade = f.config.theme === 'blade';
+    } else if (f.config.theme === 'kite') {
+      ctx.translate(cx, Math.round(f.y));
+      ctx.scale(f.facing, 1);
+      const cloak = f.currentMove?.id === 'burst' && f.stateFrame < 22;
+      drawChakraCloak(ctx, this.reducedMotion ? 0 : f.stateFrame, cloak,
+        fighterPalette(f.config, f.useAltPalette, true).outfitShadow);
+    } else if (f.config.theme === 'blade') {
       ctx.translate(cx, cy);
       ctx.scale(f.facing, 1);
       for (let i = 0; i < 9; i++) {
@@ -376,7 +385,7 @@ export class PixelRenderer {
         const y = 22 - t * 58;
         ctx.globalAlpha = Math.sin(Math.PI * t);
         ctx.fillStyle = i % 3 ? pal.auraPrimary : pal.auraSecondary;
-        ctx.fillRect(Math.round(x), Math.round(y), blade ? 1 : 4, blade ? 5 : 2);
+        ctx.fillRect(Math.round(x), Math.round(y), 1, 5);
       }
     } else {
       ctx.translate(cx, cy);
@@ -523,7 +532,8 @@ export class PixelRenderer {
       ctx.arc(cx, cy, 5, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      drawWeaponShot(ctx, p, this.reducedMotion ? 0 : frameCount);
+      const clock = p.impactSfx ? p.maxLife - p.life : frameCount;
+      drawWeaponShot(ctx, p, this.reducedMotion ? 0 : clock);
     }
     ctx.restore();
   }
@@ -560,6 +570,29 @@ export class PixelRenderer {
         ctx.beginPath();
         ctx.ellipse(cx, cy, 4 + t * 10 * v.scale, (12 + t * 14) * v.scale, 0, 0, Math.PI * 2);
         ctx.stroke();
+        break;
+      }
+      case 'windVortex':
+      case 'spiralBurst': {
+        ctx.translate(cx, cy);
+        drawVortex(ctx, v.color, t, v.kind === 'windVortex', this.reducedMotion);
+        break;
+      }
+      case 'crossRift': {
+        ctx.translate(cx, cy);
+        ctx.globalAlpha = alpha;
+        const r = this.reducedMotion ? 34 : 24 + t * 40;
+        for (let i = 0; i < 4; i++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.fillStyle = v.color;
+          ctx.beginPath();
+          ctx.moveTo(0, -7 * alpha);
+          ctx.lineTo(r, 0);
+          ctx.lineTo(0, 7 * alpha);
+          ctx.fill();
+          ctx.fillStyle = '#ffffeb';
+          ctx.fillRect(0, -alpha, r, 2 * alpha);
+        }
         break;
       }
       case 'edgeSpark':
@@ -760,8 +793,8 @@ export class PixelRenderer {
       awakened,
       move
     );
-    if (fighter.currentMove?.ultimate) {
-      drawUltimateIntro(ctx, cut, fighter, this.reducedMotion, sprite);
+    if (move?.ultimate || move?.track) {
+      drawUltimateIntro(ctx, cut, fighter, this.reducedMotion, sprite, this.sprites.duelPortraits);
       return;
     }
 
@@ -1030,7 +1063,7 @@ export class PixelRenderer {
       ctx.font = 'bold 11px "PingFang SC", sans-serif';
       const tw = Math.max(ctx.measureText(b.text).width, b.subText ? ctx.measureText(b.subText).width * 0.8 : 0) + 16;
       const bx = isLeft ? x : x - tw;
-      const y = overlayRow(state, cam, bx, tw, [212, 128]);
+      const y = overlayRow(state, cam, bx, tw, state.fighters[b.slot].config.stances ? [212, 128, 76] : [212, 128]);
 
       ctx.fillStyle = 'rgba(10, 14, 28, 0.84)';
       ctx.fillRect(bx, y - 13, tw, b.subText ? 26 : 18);

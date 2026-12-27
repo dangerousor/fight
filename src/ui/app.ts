@@ -419,9 +419,9 @@ export class FightGameApp {
       pctx.scale(RENDER_SCALE, RENDER_SCALE);
       pctx.translate(SPRITE_CENTER_X, SPRITE_FOOT_Y);
       if (slotStr === '1') pctx.scale(-1, 1);
-      if (fighter.theme === 'blade') {
-        pctx.translate(-4, 0);
-        pctx.scale(0.8, 0.8);
+      if (fighter.theme === 'blade' && c.dataset.awakened === 'true') {
+        pctx.translate(-3, 0);
+        pctx.scale(0.77, 0.77);
       }
       drawFighterSprite(pctx, frame);
     });

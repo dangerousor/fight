@@ -29,7 +29,7 @@ export class SoundEngine {
 
   cancelCharge(slot: PlayerSlot): void {
     for (const [source, voice] of this.sources) {
-      if (voice.sfx === 'charge' && voice.slot === slot) {
+      if ((voice.sfx === 'charge' || voice.sfx === 'spiralCharge') && voice.slot === slot) {
         source.stop();
         this.sources.delete(source);
       }
@@ -101,6 +101,37 @@ export class SoundEngine {
       case 'bladeWave':
         this.playFilteredNoise(now, 0.2, 2600, 200, 'bandpass', 0.66);
         this.playTone(now, 0.21, 'triangle', 515, 96, 0.28);
+        break;
+      case 'crossWave':
+        this.playFilteredNoise(now, 0.24, 5100, 340, 'bandpass', 0.68, 0.003);
+        this.playTone(now, 0.3, 'triangle', 430, 55, 0.5, 0.002);
+        this.playTone(now + 0.028, 0.24, 'sine', 1740, 710, 0.14);
+        break;
+      case 'crossHit':
+        this.playTone(now, 0.17, 'triangle', 320, 43, 0.67, 0.003);
+        this.playFilteredNoise(now, 0.15, 5900, 500, 'bandpass', 0.86, 0.002);
+        this.playTone(now + 0.014, 0.2, 'sine', 2330, 1640, 0.21);
+        break;
+      case 'spiralCharge':
+        this.playFilteredNoise(now, 0.23, 360, 4100, 'bandpass', 0.55);
+        this.playTone(now, 0.21, 'sine', 250, 940, 0.21);
+        this.playTone(now + 0.018, 0.18, 'sine', 308, 1150, 0.13);
+        break;
+      case 'spiralHit':
+        this.playTone(now, 0.16, 'triangle', 237, 48, 0.73, 0.002);
+        this.playFilteredNoise(now, 0.18, 4400, 260, 'lowpass', 0.65, 0.002);
+        this.playTone(now + 0.008, 0.155, 'sine', 1100, 220, 0.24, 0.004);
+        break;
+      case 'shurikenThrow':
+        this.playTone(now, 0.35, 'sine', 1930, 674, 0.19);
+        for (let i = 0; i < 4; i++) {
+          this.playFilteredNoise(now + 0.036 * i, 0.11, 5700, 1140, 'bandpass', 0.42);
+        }
+        break;
+      case 'vortexHit':
+        this.playTone(now, 0.33, 'triangle', 143, 35, 0.76, 0.002);
+        this.playFilteredNoise(now, 0.38, 4200, 260, 'lowpass', 0.65, 0.001);
+        this.playFilteredNoise(now + 0.04, 0.25, 1120, 6100, 'bandpass', 0.5);
         break;
       case 'bladeSplit':
         this.playTone(now, 0.26, 'triangle', 140, 41, 0.61);

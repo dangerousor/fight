@@ -322,7 +322,7 @@ describe('BVN 6-button fighting engine', () => {
       const action = opening.concat(advance(state, 6));
       const contact = echoActor(actor, strike)!;
       expect((start.x - contact.x) * side).toBeGreaterThan(0);
-      expect(action.filter((event) => event.sfx?.endsWith('Hit')).map((event) => event.sfx)).toEqual(['palmHit', 'echoHit']);
+      expect(action.filter((event) => event.sfx?.endsWith('Hit')).map((event) => event.sfx)).toEqual(['spiralHit', 'echoHit']);
       expect(target.vx * side).toBeLessThan(0);
       expect(actor.comboCount).toBe(2);
       expect(actor.assistGauge).toBe(MAX_ASSIST_GAUGE);
@@ -331,6 +331,64 @@ describe('BVN 6-button fighting engine', () => {
       resetForNextRound(state);
       expect(echoActor(state.fighters[0], strike)).toBeNull();
     }
+  });
+
+  it('holds the horizontal cut until the long blade releases a single moving cross', () => {
+    for (const facing of [1, -1]) {
+      const state = makeFightingState(ZHEFENG_CONFIG);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + facing * 155;
+      actor.burstFrames = 3;
+      const windup = advance(state, 11, { specialPressed: true });
+      expect(windup.some((e) => e.sfx === 'shortSwing')).toBe(true);
+      expect(state.projectiles).toHaveLength(0);
+      expect(target.hp).toBe(target.config.maxHp);
+      advance(state, 1);
+      expect(state.projectiles).toHaveLength(1);
+      expect(state.projectiles[0]).toMatchObject({ kind: 'getsugaCross', burstActive: true, facing });
+      const strike = advance(state, 22);
+      expect(strike.filter((e) => e.sfx === 'crossHit')).toHaveLength(1);
+      expect(actor.comboCount).toBe(1);
+      expect(state.projectiles).toHaveLength(0);
+    }
+  });
+
+  it.each([
+    [0, false, 'windShuriken'], [BURST_FRAMES, false, 'lavaShuriken'], [BURST_FRAMES, true, 'beastShuriken'],
+  ] as const)('throws a single charged projectile from the hand (burst %i, down %s)', (burst, down, kind) => {
+    const state = makeFightingState(ZHIYUAN_CONFIG);
+    const [actor, target] = state.fighters;
+    actor.energy = ENERGY_PER_BAR;
+    actor.burstFrames = burst;
+    target.x = actor.x + 180;
+    const charge = advance(state, 1, { superPressed: true, down });
+    const move = actor.currentMove!;
+    const release = move.projectiles![0].frame;
+    charge.push(...advance(state, state.superCutIn.framesLeft + release - 2));
+    expect(state.projectiles).toHaveLength(0);
+    expect(charge.filter((e) => e.sfx === 'spiralCharge')).toHaveLength(1);
+    expect(target.hp).toBe(target.config.maxHp);
+    advance(state, 1);
+    const center = move.track!.find(([frame]) => frame === release)![1].chakra!.center;
+    expect(state.projectiles).toHaveLength(1);
+    expect(state.projectiles[0]).toMatchObject({ kind, x: actor.x + center[0], y: actor.y + center[1] });
+    const events = advance(state, 20);
+    expect(events.filter((e) => e.sfx === 'vortexHit')).toHaveLength(1);
+    expect(target.state).toBe('knockdown');
+    expect(actor.energy).toBe(0);
+    expect(state.assists).toHaveLength(0);
+  });
+
+  it('does not throw or play an impact when a wind-up is interrupted', () => {
+    const state = makeFightingState(ZHIYUAN_CONFIG, ZHEFENG_CONFIG);
+    const [actor, target] = state.fighters;
+    target.x = actor.x + 38;
+    advance(state, 1, { superPressed: true });
+    advance(state, state.superCutIn.framesLeft + 7);
+    const events = advance(state, 40, {}, { attackPressed: true });
+    expect(events).toContainEqual({ type: 'cancelCharge', slot: 0 });
+    expect(events.some((e) => e.sfx === 'shurikenThrow' || e.sfx === 'vortexHit')).toBe(false);
+    expect(target.hp).toBe(target.config.maxHp);
   });
 
   it('cancels a visible echo on interruption and does not home in on a retreating target', () => {

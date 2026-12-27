@@ -16,7 +16,7 @@ export function at(g: FighterInk, x: number, y: number, angle = 0) {
   };
 }
 
-function ring(g: FighterInk, x: number, y: number, r: number, color: string, thickness = 0.8): void {
+export function ring(g: FighterInk, x: number, y: number, r: number, color: string, thickness = 0.8): void {
   let last: Point = [x + r, y];
   for (let i = 1; i <= 16; i++) {
     const t = i * Math.PI / 8;

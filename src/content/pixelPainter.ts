@@ -162,6 +162,10 @@ export class FighterInk extends PixelGrid {
     this.rect((x + this.x0) * this.scale, (y + this.y0) * this.scale, w * this.scale, h * this.scale, color);
   }
 
+  dot(color: string, x: number, y: number, radius: number): void {
+    this.disc((x + this.x0) * this.scale, (y + this.y0) * this.scale, radius * this.scale, color);
+  }
+
   polygon(color: string, ...points: number[]): void {
     let top = this.height;
     let bottom = 0;

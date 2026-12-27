@@ -113,6 +113,12 @@ export type SfxId =
   | 'shortHit'
   | 'bladeWave'
   | 'bladeSplit'
+  | 'crossWave'
+  | 'crossHit'
+  | 'spiralCharge'
+  | 'spiralHit'
+  | 'shurikenThrow'
+  | 'vortexHit'
   | 'palmSwing'
   | 'palmHit'
   | 'echoIn'
@@ -171,6 +177,7 @@ export interface InputSnapshot {
 // Authored in arena units about the feet, facing right. A blade ends at
 // its tip, not at the edge of the sprite or the centre of an effect.
 export type Joint = readonly [x: number, y: number];
+export type ShurikenKind = 'windShuriken' | 'lavaShuriken' | 'beastShuriken';
 export interface FighterPose {
   hip: Joint;
   shoulder: Joint;
@@ -180,11 +187,16 @@ export interface FighterPose {
   offHand: Joint;
   edge?: Joint;
   shortEdge?: Joint;
+  sheathed?: boolean;
+  weapon?: { kind: 'kunai' | 'staff'; tip: Joint; offTip?: Joint };
+  chakra?: { kind: 'rasengan' | ShurikenKind; center: Joint; radius: number };
+  kurama?: boolean;
+  seal?: boolean;
   wind: number;
   hurt?: boolean;
   prone?: boolean;
 }
-export type StrikePart = 'edge' | 'shortEdge' | 'hand' | 'offHand' | 'frontFoot';
+export type StrikePart = 'edge' | 'shortEdge' | 'hand' | 'offHand' | 'frontFoot' | 'weapon' | 'chakra';
 export type PoseTrack = readonly (readonly [frame: number, pose: FighterPose, strike?: StrikePart])[];
 export type Stances = Record<'idle' | 'run' | 'jump' | 'fall' | 'block' | 'hurt' | 'knockdown' | 'dash' | 'victory',
   readonly FighterPose[]>;
@@ -223,7 +235,7 @@ export interface HitboxSpec {
 }
 
 export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'windBlade' | 'shockwave' | 'groundWave'
-  | 'ring' | 'shard' | 'crescent' | 'bladeWave' | 'pulse' | 'pole';
+  | 'ring' | 'shard' | 'crescent' | 'bladeWave' | 'blackGetsuga' | 'getsugaCross' | ShurikenKind | 'pulse' | 'pole';
 
 export interface ProjectileSpawnSpec {
   frame: number;
@@ -236,6 +248,7 @@ export interface ProjectileSpawnSpec {
   height: number;
   lifeFrames: number;
   damage: number;
+  energyGainAttacker?: number;
   chipDamage: number;
   hitstun: number;
   blockstun: number;
@@ -260,6 +273,9 @@ export type VfxKind =
   | 'hitSpark'
   | 'edgeSpark'
   | 'palmSpark'
+  | 'crossRift'
+  | 'spiralBurst'
+  | 'windVortex'
   | 'blockSpark'
   | 'dashAfterimage'
   | 'dashRing'
@@ -447,6 +463,7 @@ export interface ProjectileEntity {
   life: number;
   maxLife: number;
   damage: number;
+  energyGainAttacker: number;
   chipDamage: number;
   hitstun: number;
   blockstun: number;

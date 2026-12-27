@@ -10,6 +10,14 @@ export function poseIndex(track: PoseTrack, frame: number): number {
 }
 
 export function contactLine(pose: FighterPose, part: StrikePart): [Joint, Joint] {
+  if (part === 'weapon') {
+    if (!pose.weapon) throw new Error('Missing weapon at contact');
+    return [pose.hand, pose.weapon.tip];
+  }
+  if (part === 'chakra') {
+    if (!pose.chakra) throw new Error('Missing chakra at contact');
+    return [pose.chakra.center, pose.chakra.center];
+  }
   const tip = pose[part];
   if (!tip) throw new Error(`Missing ${part} in attack pose`);
   if (part === 'edge' || part === 'shortEdge') {

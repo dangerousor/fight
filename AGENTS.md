@@ -27,7 +27,9 @@
 ## 调整折锋、纸鸢的动作
 
 - [bladeFrames.ts](src/content/fighters/bladeFrames.ts) 和 [kiteFrames.ts](src/content/fighters/kiteFrames.ts) 按形态、招式 ID 写 `[起始帧, 姿势, 可选的发力部位]`，从第 1 帧开始，保持到下一张。坐标以脚下为原点，向右为正，向上为负。`FighterInk` 在三倍像素网格绘制，不改战场单位。画面、残影和特写都要带上当次 `MoveDef`，不能只传通用动画名。
-- [choreography.ts](src/content/fighters/choreography.ts) 在装配时校验接触帧。刀刃、手掌、脚的位置生成实际命中框；有效期不会超过该姿势。调整落点要改姿势，不要只改 `hit` 的初始距离。发射刀气也要标记对应刀刃。起手音属于动作，命中、格挡、破防声由碰撞结果决定。
+- [choreography.ts](src/content/fighters/choreography.ts) 在装配时校验接触帧。刀刃、手掌、脚、苦无和黑棒的端点生成实际命中框；有效期不会超过该姿势。调整落点要改姿势，不要只改 `hit` 的初始距离。起手音属于动作，命中、格挡、破防声由碰撞结果决定。
+- 月牙十字冲由短刀先横划，长刀纵斩时才发 `getsugaCross`。鸣人的 `pose.chakra` 记录掌心球种类、中心与半径：[chakraArt.ts](src/content/chakraArt.ts) 在手中绘制，螺旋丸走近战，手里剑在放手帧改由弹体绘制。不要让蓄势、残影或结印时的辅助分身造成额外命中。
+- [duelPortraits.png](src/content/duelPortraits.png) 是由项目提供的六张参考图裁切减色的两列三行特写图集。顺序为一护单刀／双刀、鸣人常态／九喇嘛过渡、六道两种特写。特写与逐帧像素精灵分开，图片不参与碰撞。
 - 分身是招式内的独立动作，不进飞行物或援护列表。`echoRange` 限制起手锁定的最远位置；[poses.ts](src/engine/poses.ts) 的 `echoActor` 从该位置和当前招式帧计算分身的步法与朝向。取消招式即取消后续补击。试一次挥空、一次受击打断、一次贴墙换边，确认没有追踪或残留判定。
 
 ## 容易漏掉的边界

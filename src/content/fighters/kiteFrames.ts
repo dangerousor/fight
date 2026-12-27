@@ -1,4 +1,4 @@
-import type { EchoStrike, FighterPose, Joint, PoseTrack, StrikePart } from '../../engine/types';
+import type { EchoStrike, FighterPose, Joint, PoseTrack, ShurikenKind, StrikePart } from '../../engine/types';
 import { recoil, type Choreography } from './choreography';
 
 function palm(hip: Joint, shoulder: Joint, frontFoot: Joint, backFoot: Joint,
@@ -10,7 +10,7 @@ const wait = palm([-2, -21], [0, -35], [11, -1], [-10, -1], [16, -33], [-8, -22]
 const bounce = palm([-2, -20], [0, -34], [11, -1], [-10, -1], [17, -31], [-9, -23], 4);
 const ready = palm([-3, -17], [3, -30], [14, -1], [-14, -1], [18, -26], [-11, -28], 6);
 const fold = palm([-5, -17], [-4, -30], [13, -1], [-14, -1], [6, -29], [9, -36], -3);
-const seal = palm([-1, -20], [1, -34], [12, -1], [-12, -1], [10, -35], [12, -32], 0);
+const seal = { ...palm([-1, -20], [1, -34], [12, -1], [-12, -1], [10, -35], [12, -32], 0), seal: true };
 const lean = palm([-2, -14], [8, -23], [15, -1], [-16, -1], [11, -15], [-10, -30], 9);
 const windup = palm([-4, -16], [1, -29], [11, -3], [-15, -1], [-8, -19], [17, -30], -4);
 const step = palm([0, -16], [10, -26], [17, -2], [-16, -1], [5, -22], [20, -31], 10);
@@ -37,19 +37,59 @@ const wall = palm([-4, -16], [-4, -29], [13, -1], [-13, -1], [11, -33], [13, -22
 const flinch = recoil(palm([-3, -16], [-12, -25], [12, -4], [-12, -1], [3, -32], [-19, -17], -8));
 const down = recoil(palm([-2, -16], [-7, -29], [9, -3], [-12, -1], [7, -24], [-10, -21], 1), true);
 
-const run = [
-  palm([1, -17], [10, -27], [17, -1], [-17, -3], [20, -34], [-6, -20], 12),
-  palm([1, -15], [10, -25], [4, -1], [-10, -10], [12, -15], [0, -28], 9),
-  palm([0, -17], [10, -27], [-17, -3], [16, -1], [-6, -21], [21, -35], 13),
-  palm([0, -16], [10, -26], [-11, -11], [5, -1], [2, -31], [12, -15], 10),
+function kunai(pose: FighterPose, tip: Joint): FighterPose {
+  return { ...pose, weapon: { kind: 'kunai', tip } };
+}
+
+function rod(pose: FighterPose, tip: Joint, offTip?: Joint): FighterPose {
+  return { ...pose, weapon: { kind: 'staff', tip, offTip } };
+}
+
+function rasengan(pose: FighterPose, radius: number): FighterPose {
+  return { ...pose, chakra: { kind: 'rasengan', radius, center: [pose.hand[0] + radius * 0.5, pose.hand[1] - 1] } };
+}
+
+const armed = kunai(palm([-2, -20], [2, -34], [12, -1], [-12, -1], [15, -25], [-9, -22], 2), [27, -18]);
+const lower = kunai(palm([-3, -19], [2, -33], [12, -1], [-12, -1], [14, -24], [-10, -22], 4), [26, -16]);
+const sage = rod(palm([0, -22], [1, -36], [11, -1], [-11, -1], [13, -23], [-10, -25], 2), [30, -49], [-22, -54]);
+const sageLow = rod(palm([-1, -21], [1, -35], [11, -1], [-11, -1], [12, -22], [-11, -24], 6), [30, -47], [-23, -53]);
+const cut = kunai(push, [43, -30]);
+const stab = rod(push, [52, -27]);
+const kneel = rod(lowPalm, [49, -10]);
+const gather = palm([-3, -16], [-1, -30], [13, -1], [-14, -1], [10, -23], [17, -25], 7);
+const overhead = palm([0, -21], [1, -36], [12, -1], [-12, -1], [7, -53], [-10, -23], 10);
+const cast = palm([5, -15], [13, -28], [17, -1], [-17, -1], [29, -31], [-2, -22], 15);
+export const windAssist = [
+  palm([0, -18], [5, -31], [12, -1], [-13, -1], [23, -24], [21, -28], 4),
+  palm([1, -16], [9, -29], [14, -1], [-13, -1], [27, -26], [25, -21], 9),
 ];
 
-const echoes: Record<'push' | 'heel' | 'rise' | 'dive' | 'sweep', [FighterPose, FighterPose, StrikePart, FighterPose]> = {
+function throwTrack(kind: ShurikenKind, frame: number, radius: number): PoseTrack {
+  function ball(pose: FighterPose, size: number, dx: number, dy: number): FighterPose {
+    return { ...pose, chakra: { kind, radius: size, center: [pose.hand[0] + dx, pose.hand[1] + dy] } };
+  }
+  return [
+    [1, seal], [3, ball(gather, 5, 4, -1)], [6, ball(gather, 10, 4, -2)],
+    [9, ball(overhead, radius * 0.65, 0, -9)], [13, ball(overhead, radius, 0, -12)],
+    [frame - 2, ball(sail, radius, 6, -10)], [frame, ball(cast, radius, 8, 2), 'chakra'],
+    [frame + 1, cast], [frame + 5, reach], [frame + 10, crouch], [frame + 15, kind === 'windShuriken' ? armed : sage],
+  ];
+}
+
+const run = [
+  palm([1, -17], [13, -26], [17, -1], [-17, -3], [-8, -21], [-3, -31], 12),
+  palm([1, -15], [13, -24], [4, -1], [-10, -10], [-7, -19], [-4, -30], 9),
+  palm([0, -17], [13, -26], [-17, -3], [16, -1], [-6, -29], [-7, -21], 13),
+  palm([0, -16], [13, -25], [-11, -11], [5, -1], [-6, -24], [-6, -25], 10),
+];
+
+const echoes: Record<'push' | 'heel' | 'rise' | 'dive' | 'sweep' | 'giant', [FighterPose, FighterPose, StrikePart, FighterPose]> = {
   push: [windup, push, 'hand', reach],
   heel: [chamber, heel, 'frontFoot', kick],
   rise: [crouch, rise, 'hand', sky],
   dive: [sail, dive, 'hand', plant],
   sweep: [turn, sweep, 'frontFoot', crouch],
+  giant: [rasengan(sail, 8), rasengan(dive, 15), 'chakra', plant],
 };
 
 export function echoStrike(frame: number, kind: keyof typeof echoes, reverse: boolean, elevation: number): EchoStrike {
@@ -57,13 +97,13 @@ export function echoStrike(frame: number, kind: keyof typeof echoes, reverse: bo
   const enter = Math.max(1, frame - 8);
   return {
     reverse, travel: reverse ? 58 : 45, elevation,
-    arc: kind === 'dive' ? 36 : kind === 'heel' ? 16 : 0,
+    arc: kind === 'dive' || kind === 'giant' ? 36 : kind === 'heel' ? 16 : 0,
     track: [[enter, run[0]], [enter + 2, run[2]], [frame - 2, before], [frame, contact, part], [frame + 3, after], [frame + 6, fold]],
   };
 }
 
 const stances = {
-  idle: [wait, bounce, { ...bounce, wind: 6 }, bounce, wait, { ...wait, wind: -2 }],
+  idle: [armed, { ...armed, wind: 1 }, lower, { ...lower, wind: 6 }, lower, { ...armed, wind: 3 }],
   run, jump: [chamber, lift], fall: [sail, glide], dash: [lean, step], block: [wall, fold],
   hurt: [flinch, recoil(fold)], knockdown: [flinch, down], victory: [turn, seal, wait],
 };
@@ -71,7 +111,7 @@ const stances = {
 export const swiftPalm: Choreography = {
   stances,
   actions: {
-    light1: [[1, windup], [2, step], [3, push, 'hand'], [6, reach], [9, turn], [13, wait]],
+    light1: [[1, kunai(windup, [-19, -26])], [2, kunai(step, [12, -34])], [3, cut, 'weapon'], [6, kunai(reach, [46, -16])], [9, turn], [13, armed]],
     light2: [[1, turn], [3, fold], [4, backhand, 'offHand'], [7, turn], [12, ready], [16, bounce]],
     light3: [[1, lean], [3, chamber], [5, heel, 'frontFoot'], [9, kick], [12, chamber], [17, ready]],
     light4: [[1, fold], [3, crouch], [5, lowPalm, 'hand'], [8, plant], [12, lean], [16, ready]],
@@ -84,17 +124,17 @@ export const swiftPalm: Choreography = {
     airFollow: [[1, glide], [3, chamber], [4, wheel, 'frontFoot'], [9, scissor], [14, sail]],
     airSpike: [[1, lift], [2, sail], [3, dive, 'hand'], [10, glide], [16, sail]],
     specialNeutral: [[1, turn], [3, seal], [8, fold], [10, ready], [15, turn], [20, bounce], [25, wait]],
-    specialForward: [[1, lean], [3, windup], [4, step], [5, push, 'hand'], [8, reach], [10, plant], [13, crouch], [17, fold], [22, ready], [28, wait]],
+    specialForward: [[1, rasengan(lean, 3)], [3, rasengan(windup, 5)], [4, rasengan(step, 7)], [5, rasengan(push, 9), 'chakra'], [8, reach], [10, plant], [13, crouch], [17, fold], [22, ready], [28, armed]],
     specialBack: [[1, seal], [3, fold], [6, sail], [10, wall], [16, turn], [22, bounce], [27, wait]],
-    specialUp: [[1, lean], [3, windup], [5, rise], [6, sky, 'hand'], [11, lift], [16, chamber], [22, ready]],
+    specialUp: [[1, armed], [3, kunai(lean, [20, -10])], [5, kunai(rise, [39, -35])], [6, kunai(sky, [29, -58]), 'weapon'], [11, lift], [16, chamber], [22, armed]],
     specialDown: [[1, step], [3, crouch], [6, sweep, 'frontFoot'], [11, plant], [16, lean], [23, bounce]],
-    specialMotion: [[1, fold], [4, seal], [9, crouch], [12, step], [15, reach, 'hand'], [19, turn], [24, wall], [29, wait]],
-    airSpecial: [[1, lift], [3, sail], [4, dive, 'hand'], [12, glide], [17, sail]],
+    specialMotion: [[1, seal], [4, rasengan(gather, 4)], [8, rasengan(gather, 9)], [10, rasengan(windup, 12)], [12, rasengan(step, 13)], [15, rasengan(push, 15), 'chakra'], [19, turn], [24, wall], [29, armed]],
+    airSpecial: [[1, rasengan(lift, 4)], [3, rasengan(sail, 7)], [4, rasengan(dive, 9), 'chakra'], [12, glide], [17, sail]],
     waveRise: [[1, crouch], [3, seal], [7, lift], [12, sky], [17, turn], [22, bounce]],
     waveSkim: [[1, turn], [4, lean], [7, plant], [12, crouch], [18, fold], [24, wait]],
-    waveRush: [[1, lean], [3, windup], [5, push, 'hand'], [15, reach], [19, turn], [25, wait]],
+    waveRush: [[1, lean], [3, kunai(windup, [-16, -29])], [5, cut, 'weapon'], [15, reach], [19, turn], [25, armed]],
     waveRetreat: [[1, seal], [4, sail], [9, fold], [14, wall], [21, ready], [26, wait]],
-    super1: [[1, seal], [4, turn], [8, ready], [12, lean], [16, plant], [20, crouch], [24, seal], [28, sky], [34, chamber], [39, wait]],
+    super1: throwTrack('windShuriken', 19, 25),
     superUp: [[1, crouch], [3, windup], [6, rise, 'hand'], [10, sky], [14, lift], [19, seal], [26, fold], [32, plant], [39, lean], [48, wait]],
     superDown: [[1, seal], [5, fold], [9, plant], [14, crouch], [19, turn], [24, seal], [29, lean], [35, plant], [42, fold], [50, wait]],
   },
@@ -102,12 +142,12 @@ export const swiftPalm: Choreography = {
 
 export const twinPalm: Choreography = {
   stances: {
-    ...stances, idle: [ready, { ...ready, wind: 9 }, lean, { ...lean, wind: 5 }, ready, { ...ready, wind: 2 }],
+    ...stances, idle: [sage, { ...sage, wind: 4 }, sageLow, { ...sageLow, wind: 8 }, sageLow, { ...sage, wind: 1 }],
     run: [run[2], step, run[0], lean], dash: [sail, glide], block: [fold, wall], victory: [sky, lift, seal],
   },
   actions: {
-    light1: [[1, fold], [3, turn], [4, backhand, 'offHand'], [7, step], [11, lean], [14, ready]],
-    light2: [[1, step], [3, crouch], [5, lowPalm, 'hand'], [8, lean], [13, fold], [17, ready]],
+    light1: [[1, sageLow], [3, rod(step, [19, -37])], [4, stab, 'weapon'], [7, rod(reach, [53, -16])], [11, lean], [14, sage]],
+    light2: [[1, rod(step, [22, -11])], [3, rod(crouch, [33, -3])], [5, kneel, 'weapon'], [8, lean], [13, fold], [17, sage]],
     light3: [[1, ready], [3, turn], [5, chamber], [6, kick, 'frontFoot'], [10, heel], [14, chamber], [18, ready]],
     light4: [[1, wall], [3, windup], [5, reach, 'hand'], [9, plant], [13, lean], [16, ready]],
     light5: [[1, plant], [3, crouch], [5, windup], [7, rise, 'hand'], [11, sky], [15, lift], [20, seal], [25, ready]],
@@ -119,20 +159,23 @@ export const twinPalm: Choreography = {
     airFollow: [[1, wheel], [3, sail], [4, glide, 'hand'], [9, dive], [15, lift]],
     airSpike: [[1, turn], [2, wheel], [3, scissor, 'frontFoot'], [10, dive], [15, glide]],
     specialNeutral: [[1, fold], [3, seal], [7, turn], [10, lean], [14, crouch], [16, seal], [21, wall], [26, ready]],
-    specialForward: [[1, fold], [2, lean], [4, step], [5, reach, 'hand'], [8, turn], [10, seal], [14, plant], [19, crouch], [24, fold], [28, ready]],
+    specialForward: [[1, rasengan(gather, 4)], [2, rasengan(lean, 7)], [4, rasengan(step, 9)], [5, rasengan(reach, 11), 'chakra'], [8, turn], [10, seal], [14, plant], [19, crouch], [24, fold], [28, sage]],
     specialBack: [[1, ready], [3, seal], [6, lift], [10, sail], [14, wall], [21, turn], [28, ready]],
-    specialUp: [[1, plant], [3, windup], [5, rise, 'hand'], [8, sky], [13, lift], [19, seal], [24, ready]],
+    specialUp: [[1, rod(plant, [37, -6])], [3, rod(windup, [-25, -10])], [5, rod(rise, [41, -49]), 'weapon'], [8, rod(sky, [27, -68])], [13, lift], [19, seal], [24, sage]],
     specialDown: [[1, lean], [3, crouch], [5, sweep, 'frontFoot'], [10, plant], [14, seal], [19, turn], [25, ready]],
     specialMotion: [[1, turn], [4, seal], [9, ready], [12, fold], [16, chamber], [19, heel, 'frontFoot'], [24, kick], [30, ready]],
     airSpecial: [[1, glide], [3, lift], [4, wheel, 'frontFoot'], [9, scissor], [13, sail], [19, lift]],
     waveRise: [[1, fold], [4, turn], [8, sky], [13, seal], [18, wall], [22, ready]],
     waveSkim: [[1, seal], [4, plant], [8, crouch], [14, turn], [19, lean], [25, ready]],
-    waveRush: [[1, crouch], [3, step], [5, reach, 'hand'], [15, lowPalm], [20, turn], [25, ready]],
+    waveRush: [[1, crouch], [3, rod(step, [25, -12])], [5, stab, 'weapon'], [15, kneel], [20, turn], [25, sage]],
     waveRetreat: [[1, lean], [4, lift], [9, seal], [15, fold], [22, turn], [27, ready]],
-    super1: [[1, turn], [3, seal], [7, fold], [12, lean], [16, windup], [21, step], [24, reach, 'hand'], [29, plant], [35, ready]],
+    super1: throwTrack('lavaShuriken', 18, 28),
     superUp: [[1, fold], [3, lean], [5, windup], [6, rise, 'hand'], [10, sky], [14, lift], [19, seal], [24, turn], [28, plant], [34, crouch], [40, ready]],
-    superDown: [[1, seal], [5, turn], [8, plant], [13, crouch], [17, fold], [21, lean], [25, sweep, 'frontFoot'], [31, plant], [38, ready]],
+    superDown: throwTrack('beastShuriken', 23, 33),
   },
 };
 
-export const unfold: PoseTrack = [[1, fold], [3, seal], [4, sky], [8, lift], [13, sail], [18, plant], [24, crouch], [30, ready]];
+export const unfold: PoseTrack = [
+  [1, fold], [3, seal], [4, { ...seal, kurama: true }], [8, { ...sky, kurama: true }],
+  [13, { ...wait, kurama: true }], [18, { ...ready, kurama: true }], [22, crouch], [26, sageLow], [31, sage],
+];

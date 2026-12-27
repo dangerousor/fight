@@ -87,10 +87,18 @@ function superFrame(move: MoveDef, frame: number, count: number): number {
  * on a FighterConfig — no combat or renderer code changes needed.
  */
 export class SpriteBank {
+  readonly duelPortraits = typeof Image === 'undefined' ? undefined : new Image();
   private fighterCache = new Map<string, FighterSpriteSet>();
   private poseCache = new WeakMap<FighterPose, Map<string, HTMLCanvasElement>>();
   private assistCache = new Map<string, { idle: HTMLCanvasElement; action: HTMLCanvasElement }>();
   private externalImages = new Map<string, HTMLImageElement>();
+
+  constructor() {
+    if (this.duelPortraits) {
+      this.duelPortraits.onerror = () => console.error('角色特写图集加载失败');
+      this.duelPortraits.src = new URL('../content/duelPortraits.png', import.meta.url).href;
+    }
+  }
 
   private getStyleForAssist(config: AssistConfig): AssistVisualStyle {
     return config.theme === 'wind' ? 'ninja' : 'guardian';
@@ -142,11 +150,7 @@ export class SpriteBank {
     const cached = variants.get(key);
     if (cached) return cached;
     const p = fighterPalette(config, alternate, awake);
-    const sprite = renderPose(pose, echo ? {
-      ...p, hair: p.outfitShadow, hairHighlight: p.outfitPrimary, skin: '#fffcda',
-      skinShadow: p.accent, outfitSecondary: p.outfitShadow, boot: p.outfitShadow,
-      outfitPrimary: p.auraSecondary, outline: alternate ? '#ffb8ee' : '#a2fff0',
-    } : p, awake);
+    const sprite = renderPose(pose, p, awake, echo);
     variants.set(key, sprite);
     return sprite;
   }

@@ -3,63 +3,65 @@ import { heavyBlade, splitBlade, unseal } from './bladeFrames';
 import { choreograph } from './choreography';
 import { fighter, form, hit, shot, skill, step } from './kit';
 
-const steel = '#ff9568';
-const ember = '#ff4961';
+const steel = '#ffd54b';
+const ember = '#ffb71b';
 const paletteP1: FighterPalette = {
-  skin: '#f6bc8d', skinShadow: '#ae5844', hair: '#261c38', hairHighlight: '#784054',
-  outfitPrimary: '#b83436', outfitShadow: '#481b35', outfitSecondary: '#29304b',
-  accent: '#ff9a39', accentGlow: '#ffe5ac', boot: '#17192b', outline: '#100f21',
-  auraPrimary: steel, auraSecondary: '#fff1b9',
+  skin: '#ffdbba', skinShadow: '#bf7960', hair: '#f68320', hairHighlight: '#ffbd55',
+  outfitPrimary: '#2a2b38', outfitShadow: '#11121f', outfitSecondary: '#4c5061',
+  accent: '#b93332', accentGlow: '#fffaf2', boot: '#171724', outline: '#080815',
+  auraPrimary: steel, auraSecondary: '#fff8d2',
 };
 
 const longBlade = form('normal', {
-  name: '重刃', tip: '刺、扫、挑、截，双手重劈收尾', reach: 56, stride: -0.5, startup: 5, power: 36,
+  name: '斩月', tip: '拔刀刺、横扫、挑斩、截击、重劈', reach: 56, stride: -0.5, startup: 5, power: 36,
   lights: ['探锋', '截膝', '背刃挑', '拦腰刺', '断脊'], color: steel,
   routes: {
-    waveRise: skill('掠云', '反挑，刀气斜上飞出', 23, {
+    waveRise: skill('月牙·上弦', '反挑，月牙斜上飞出', 23, {
       projectiles: [shot('bladeWave', steel, 4, 7, 46, { vy: -3, height: 29, knockbackY: -8, launches: true })],
     }),
-    waveSkim: skill('削土', '低斩送出贴地刀气', 27, {
+    waveSkim: skill('月牙·地走', '低斩送出贴地月牙', 27, {
       projectiles: [shot('bladeWave', steel, 5, 9, 47, { width: 29, height: 17, knockdown: true })],
     }),
-    waveRush: skill('逐刃突', '随刀气进步刺，命中可接挑空', 29, {
+    waveRush: skill('瞬步追斩', '紧随月牙突刺，命中可接挑空', 29, {
       velocityEvents: [step(1, 13), step(5, 12), step(9, 11), step(14, 1)], launcherCancelFrame: 6, cancelEnd: 22,
       hitboxes: [hit(5, 70, 52, { endFrame: 14, knockbackX: 1.5 })],
     }),
-    waveRetreat: skill('返炉', '后撤时劈下再回挑', 30, {
+    waveRetreat: skill('月牙·连发', '后撤时劈下再回挑', 30, {
       velocityEvents: [step(2, -7)], projectiles: [shot('bladeWave', steel, 4, 8, 23), shot('bladeWave', steel, 10, 9, 24)],
     }),
   },
 }, {
-  specialNeutral: skill('开刃风', '慢速宽刃，跟在风刃后近身', 29, {
-    projectiles: [shot('bladeWave', steel, 10, 5.6, 53, { width: 25, height: 34 })],
+  specialNeutral: skill('月牙天冲', '将灵压沿刀锋挥出，跟在月牙后近身', 29, {
+    projectiles: [shot('bladeWave', steel, 10, 5.6, 53, { width: 33, height: 47 })],
   }),
-  specialForward: skill('架桥斩', '踏入劈落，命中可接挑空', 31, {
+  specialForward: skill('瞬步斩', '踏入劈落，命中可接挑空', 31, {
     velocityEvents: [step(5, 7.5), step(9, 2), step(11, 0)], launcherCancelFrame: 11, cancelEnd: 20,
     hitboxes: [hit(10, 75, 56, { knockbackX: 2, hitstop: 7 })],
   }),
-  specialBack: skill('倒拖锋', '抽身时向前挑起刀尖', 30, {
+  specialBack: skill('退步斩', '抽身时向前挑起刀尖', 30, {
     velocityEvents: [step(2, -6)],
     hitboxes: [hit(8, 73, 51, { height: 43, knockbackY: -5.5, launches: true })],
   }),
-  specialUp: skill('挑梁', '大范围对空，起手抗击', 32, {
+  specialUp: skill('逆袈裟斩', '由下至上挑斩，起手抗击', 32, {
     superArmor: true, hitboxes: [hit(9, 60, 61, { offsetY: -46, height: 65, knockbackY: -9 })],
   }),
-  specialDown: skill('铆钉落', '斜向下砸，近身破防', 34, {
+  specialDown: skill('斩月·断地', '斜向下砸，近身破防', 34, {
     hitboxes: [hit(12, 57, 63, { offsetY: -17, guardBreak: true, knockdown: true })],
     vfxEvents: [{ frame: 12, kind: 'groundCrack', offsetX: 34, offsetY: 0, color: steel, duration: 17 }],
   }),
-  specialMotion: skill('熔铁重铡', '蓄力后远距破防，打空有破绽', 42, {
+  specialMotion: skill('月牙·蓄斩', '蓄力后远距破防，打空有破绽', 42, {
     velocityEvents: [step(13, 5)], hitboxes: [hit(16, 79, 88, { guardBreak: true, knockdown: true })],
   }),
-  airSpecial: skill('落砧', '随刀俯冲，把对手打落', 23, {
+  airSpecial: skill('斩月·落斩', '随刀俯冲，把对手打落', 23, {
     animation: 'advance', velocityEvents: [step(2, 5, 5)],
     hitboxes: [hit(3, 60, 58, { endFrame: 14, offsetY: -8, height: 49, knockdown: true, knockbackY: 12 })],
   }),
-  super1: skill('劈岭', '下劈、回挑，各送出一道宽刃', 40, {
-    projectiles: [10, 20].map((f) => shot('bladeWave', steel, f, 10, 69, { height: 51, width: 32, knockdown: f === 20 })),
+  super1: skill('黑月牙天冲', '黑色灵压缠刃，下劈后反挑再斩', 40, {
+    projectiles: [10, 20].map((f) => shot('blackGetsuga', '#ff324b', f, 10, 69, {
+      height: f === 10 ? 59 : 72, width: 42, knockdown: f === 20, hitstop: 5,
+    })),
   }),
-  superUp: skill('锻天三折', '挑起、拦空、重劈斩落', 51, {
+  superUp: skill('瞬步·三连斩', '挑起、拦空、重劈斩落', 51, {
     aiRange: 88, velocityEvents: [step(3, 8), step(12, 4)],
     hitboxes: [
       hit(8, 55, 78, { launches: true, knockbackY: -5, knockbackX: 2 }),
@@ -67,7 +69,7 @@ const longBlade = form('normal', {
       hit(24, 94, 120, { offsetY: -40, height: 75, knockdown: true, knockbackY: 15 }),
     ],
   }),
-  superDown: skill('千钧断桥', '重劈破防，再沿地面震开', 52, {
+  superDown: skill('斩月·裂地', '重劈破防，再沿地面震开', 52, {
     aiRange: 78, groundOnly: true, superArmor: true,
     hitboxes: [
       hit(14, 75, 130, { guardBreak: true, hitstun: 32, knockbackX: 2 }),
@@ -78,26 +80,26 @@ const longBlade = form('normal', {
 });
 
 const paired = form('awakened', {
-  name: '双锋', tip: '短刃截击，长刃回切，错手压低', reach: 41, stride: 1.6, startup: 3, power: 30,
+  name: '双斩月', tip: '短刃截击，长刃回切，错手压低', reach: 41, stride: 1.6, startup: 3, power: 30,
   lights: ['探短', '削胫', '折腕', '回锋', '断流'], color: ember,
   routes: {
-    waveRise: skill('翻锋', '长刃向上切出刀气', 23, {
+    waveRise: skill('双刀·升月', '长刃向上切出月牙', 23, {
       projectiles: [shot('bladeWave', ember, 4, 10, 47, { vy: -3, height: 31, knockbackY: -8, launches: true })],
     }),
-    waveSkim: skill('曳火', '刀尖擦地，贴地扫倒', 27, {
+    waveSkim: skill('双刀·伏月', '刀尖擦地，贴地扫倒', 27, {
       projectiles: [shot('bladeWave', ember, 5, 11, 48, { width: 32, height: 16, knockdown: true })],
     }),
     waveRush: skill('错身切', '侧身突进回切，命中接挑空', 29, {
       velocityEvents: [step(1, 14), step(5, 13), step(9, 12), step(14, 2)], launcherCancelFrame: 6, cancelEnd: 22,
       hitboxes: [hit(5, 58, 50, { endFrame: 14, knockbackX: 1.5 })],
     }),
-    waveRetreat: skill('离火', '退步，高低两刃交替出手', 28, {
+    waveRetreat: skill('双月回斩', '退步，高低两刃交替出手', 28, {
       velocityEvents: [step(1, -8)], projectiles: [shot('bladeWave', ember, 4, 9, 22), shot('bladeWave', ember, 10, 11, 26)],
     }),
   },
 }, {
-  specialNeutral: skill('交锋', '短刃先发，长刃斜上追切', 24, {
-    projectiles: [shot('bladeWave', ember, 5, 7, 25, { vy: 0.7, height: 24 }), shot('bladeWave', ember, 12, 11, 26, { vy: -0.7, height: 33 })],
+  specialNeutral: skill('月牙十字冲', '短刀横划，长刀纵劈，合成十字放出', 24, {
+    projectiles: [shot('getsugaCross', ember, 12, 10, 51, { width: 50, height: 50, hitstop: 5 })],
   }),
   specialForward: skill('错刃', '短刃截停，长刃回切后接挑空', 26, {
     velocityEvents: [step(1, 10), step(5, 0), step(10, 3)], launcherCancelFrame: 11, cancelEnd: 20,
@@ -122,8 +124,8 @@ const paired = form('awakened', {
       hit(3, 44, 23, { height: 50 }), hit(8, 48, 32, { height: 50, knockbackY: 5 }),
     ],
   }),
-  super1: skill('三线织火', '短刃开路，长刃上下两次切入', 34, {
-    projectiles: [6, 13, 19].map((f) => shot('bladeWave', ember, f, 11, 34, { height: 31, width: 25, knockbackX: 2 })),
+  super1: skill('月牙十字冲·全力', '横月停驻蓄势，纵斩引爆十字月牙', 34, {
+    projectiles: [shot('getsugaCross', ember, 19, 12, 102, { width: 72, height: 72, hitstop: 8, knockdown: true, knockbackX: 9 })],
   }),
   superUp: skill('两极挑空', '短刃截击，转腰上撩抛飞', 35, {
     aiRange: 69, velocityEvents: [step(3, 7)],
@@ -136,12 +138,12 @@ const paired = form('awakened', {
 });
 
 export const ZHEFENG_CONFIG = choreograph(fighter({
-  id: 'zhefeng', name: '折锋', title: '折刃锻师', theme: 'blade',
-  archetype: '双手重劈 · 长短双刃', description: '踏步劈落守中距。卸锁后短刃先截，长刃回切。',
+  id: 'zhefeng', name: '折锋', title: '黑崎一护 · 千年血战篇', theme: 'blade',
+  archetype: '斩月 · 月牙天冲', description: '拔刀挥出月牙。觉醒后短刀横划、长刀纵劈，合为十字冲。',
   maxHp: 1010, walkSpeed: 3.05, jumpVelocity: -10.6, doubleJumpVelocity: -9.3,
   dashSpeed: 9.6, dashFrames: 11, hurtboxWidth: 26, hurtboxHeight: 48,
   paletteP1,
-  paletteP2: { ...paletteP1, outfitPrimary: '#448eb2', outfitShadow: '#143a65', hairHighlight: '#77cada', accent: '#8aebdf' },
-  burstPalette: { ...paletteP1, outfitPrimary: '#ea3449', hairHighlight: '#ffd999', accent: '#fff4bd',
-    outfitSecondary: '#362341', auraPrimary: ember, auraSecondary: '#ffe6aa' },
-}, longBlade, paired, '卸锁', '长刀拆为长短双刃，错时交击'), heavyBlade, splitBlade, unseal, 'bladeSplit');
+  paletteP2: { ...paletteP1, outfitPrimary: '#354b85', outfitShadow: '#172550', outfitSecondary: '#668bc2', accent: '#68e2fb' },
+  burstPalette: { ...paletteP1, outfitPrimary: '#182136', outfitShadow: '#0a0e1a', outfitSecondary: '#39455d',
+    accent: '#ae2725', auraPrimary: ember, auraSecondary: '#fff6ca' },
+}, longBlade, paired, '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲'), heavyBlade, splitBlade, unseal, 'bladeSplit');
