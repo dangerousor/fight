@@ -1,6 +1,8 @@
 # 星炎乱斗 · 接手指南
 
-先看 [README](README.md) 启动游戏，用自由练习场和 `F1` 查看实际判定。产品边界见 [PRODUCT.md](PRODUCT.md)，实装角色见 [角色手册](docs/fighters.md)。本仓库用原生 TypeScript、DOM 和 Canvas 2D，不需要框架或第二套游戏循环。
+先看 [README](README.md) 启动游戏，用自由练习场和 `F1` 查看实际判定。本仓库用原生 TypeScript、DOM 和 Canvas 2D，不需要框架或第二套游戏循环。
+
+**新对话从这里接手**：重做角色先查 [七名主战的原型、代码 ID 和招式](docs/fighters.md#角色原型与招式对照)，再读 [重做待办与试打流程](docs/fighter-rework.md)。折锋、纸鸢是当前实战样例；其余五人已有两套可玩招式，重做不是再注册五个角色。改共用规则先读 [对战设计](PRODUCT.md#对战设计)，不要把某一人的特例推广给全员。
 
 初次运行 `npm ci`，开发用 `npm run dev`。交付前运行 `npm test` 和 `npm run build`（包含严格类型检查）。菜单和出招表用中文，按键从当前布局生成。
 
@@ -16,6 +18,14 @@
 | 动作和画面 | `src/engine/spriteSheet.ts` 按需缓存。折锋和纸鸢使用 `src/content/duelArt.ts` 与独立动作表；其余五人沿用 `pixelPainter.ts`、`equipment.ts`。`renderer.ts` 组合画面。`src/engine/finishers.ts`、`src/content/finisherArt.ts` 共享终结技时序；特殊轨迹、F1 和碰撞必须使用同一套坐标。 |
 | 音效 | `combat.ts` 在动作或碰撞发生时发事件，`ui/app.ts` 交给 `sound.ts` 用 Web Audio 合成。不要在渲染、击停或动画循环里重复播音。 |
 
+## 修改共用对战规则
+
+- **输入到结算**：`FightGameApp.startLoop` 按固定步长调用 [stepMatch](src/engine/combat.ts)。正常战斗帧内先处理双方输入，再更新状态、位移与身体分离，随后结算近战、援护、飞行物，最后更新特效和胜负。`frameCount` 在特写和击停期间也会递增，出招用 `stateFrame`，不要按显示帧或毫秒计伤害。
+- **按键与连段**：[InputManager.pollSlot](src/engine/input.ts) 记录按下时的方向，动作键缓冲为 6 帧，击停时不衰减。`handleFighterControl` 处理接招窗口、命中才能接的分支和援护接力。`moveConnected` 是本次出招是否打中；屏幕仍显示连击数不代表可以继续接招。
+- **三种资源分开算**：必杀和爆气花气，普通瞬步花 26 点耐力，受击或格挡时的替身花 55 点耐力。主动援护花两格援护槽，受击或格挡硬直中解围花三格，消耗后停回 120 个战斗帧。援护门槛由 `assistCost` 统一提供给战斗、电脑和界面。
+- **伤害与反制**：`applyHitToDefender` 区分格挡、破防与命中。未破防的正面格挡只扣防御伤害，至少留 1 点生命。连击从第 4 击起每击少 8 个百分点，最低 45%；重复同一个近战起手会触发击倒保护，同一招的多个判定不算重复起手。改动后要试墙角、替身与援护解围。
+- **跨角色检查**：改了 `MoveDef`、指令、气量或命中规则，同时核对 [电脑选招](src/engine/ai.ts)、[出招表](src/ui/app.ts)、[镜头与 F1](src/engine/renderer.ts) 以及 [名册驱动的对战测试](src/engine/__tests__/combat.test.ts)。不要只用练习场木桩判断平衡。
+
 ## 新增主战：以折锋为例
 
 1. 读 [zhefeng.ts](src/content/fighters/zhefeng.ts) 和 [kit.ts](src/content/fighters/kit.ts)。用 `fighter` 装配属性、三套配色、`form('normal', …)`、`form('awakened', …)` 与爆气说明。炎武、星铠保留手写的常态表，不必照抄。用唯一 `id` 注册到 [FIGHTER_ROSTER](src/content/fighters/index.ts)，不要用未知 ID 的回退结果判断是否注册成功。
@@ -26,6 +36,7 @@
 
 ## 调整折锋、纸鸢的动作
 
+- **迁移第三名角色时**：`SpriteBank.getFighterFrame` 发现 `stances` 后要求出招有 `track`，爆气也要覆盖。当前 [renderPose](src/content/duelArt.ts) 按 `pose.edge` 分别画一护和鸣人，[drawUltimateIntro](src/content/finisherArt.ts) 的特写图集也只对应这两人。先给新角色接好自己的造型、特写和大招绘制，再切换动作表，不能只复制 `choreograph` 调用。
 - [bladeFrames.ts](src/content/fighters/bladeFrames.ts) 和 [kiteFrames.ts](src/content/fighters/kiteFrames.ts) 按形态、招式 ID 写 `[起始帧, 姿势, 可选的发力部位]`，从第 1 帧开始，保持到下一张。坐标以脚下为原点，向右为正，向上为负。`FighterInk` 在三倍像素网格绘制，不改战场单位。画面、残影和特写都要带上当次 `MoveDef`，不能只传通用动画名。
 - [choreography.ts](src/content/fighters/choreography.ts) 在装配时校验接触帧。刀刃、手掌、脚、苦无和黑棒的端点生成实际命中框；有效期不会超过该姿势。调整落点要改姿势，不要只改 `hit` 的初始距离。起手音属于动作，命中、格挡、破防声由碰撞结果决定。
 - `comboStops` 从第一击到第五击分别配置击停。`blackMoonFrames`、`shurikenRelease` 是发射帧，不是命中帧。核对实战间隔要算上飞行和击停：击停时角色、弹体、冷却与横幅冻结，只有带 `impact` 的接触特效继续消散。用 `stepMatch` 的掉血与音效事件对照回放，别按绘制次数计时。

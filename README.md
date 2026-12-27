@@ -38,4 +38,4 @@ npm run dev
 
 Vite + 严格模式 TypeScript，Canvas 2D 绘制对战，原生 DOM 负责菜单。`npm test` 运行 Vitest，`npm run typecheck` 检查类型，`npm run build` 检查类型并构建到 `dist/`，`npm run preview` 预览构建产物。
 
-第一次接手从 [AI 与开发者指南](AGENTS.md) 开始；游戏定位和边界见 [产品说明](PRODUCT.md)。
+第一次接手从 [AI 与开发者指南](AGENTS.md) 开始。查 [角色与动漫原型对照](docs/fighters.md#角色原型与招式对照)，看 [五名角色的重做待办与试打流程](docs/fighter-rework.md)，改共用玩法前先读 [对战设计](PRODUCT.md#对战设计)。
