@@ -110,17 +110,27 @@ export type SfxId =
   | 'bladeSwing'
   | 'shortSwing'
   | 'bladeHit'
+  | 'bladeFinish'
   | 'shortHit'
   | 'bladeWave'
+  | 'bladeGather'
+  | 'moonHit'
+  | 'moonBreak'
   | 'bladeSplit'
   | 'crossWave'
+  | 'crossLock'
   | 'crossHit'
   | 'spiralCharge'
+  | 'windRise'
   | 'spiralHit'
+  | 'windCut'
   | 'shurikenThrow'
   | 'vortexHit'
+  | 'lavaBreak'
+  | 'beastBreak'
   | 'palmSwing'
   | 'palmHit'
+  | 'palmFinish'
   | 'echoIn'
   | 'echoStep'
   | 'echoHit'
@@ -237,6 +247,14 @@ export interface HitboxSpec {
 export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'windBlade' | 'shockwave' | 'groundWave'
   | 'ring' | 'shard' | 'crescent' | 'bladeWave' | 'blackGetsuga' | 'getsugaCross' | ShurikenKind | 'pulse' | 'pole';
 
+// Only a confirmed first hit can hold a projectile at the contact point.
+// The last hit uses the projectile's regular damage, launch and hitstop.
+export interface ContactHold {
+  damage: number;
+  hitstop: number;
+  sfx: 'crossLock' | 'windCut';
+}
+
 export interface ProjectileSpawnSpec {
   frame: number;
   kind: ProjectileKind;
@@ -257,6 +275,7 @@ export interface ProjectileSpawnSpec {
   hitstop: number;
   hitsRemaining: number;
   hitIntervalFrames: number;
+  hold?: ContactHold;
   colorPrimary: string;
   colorSecondary: string;
   launches?: boolean;
@@ -273,6 +292,8 @@ export type VfxKind =
   | 'hitSpark'
   | 'edgeSpark'
   | 'palmSpark'
+  | 'moonBurst'
+  | 'windCut'
   | 'crossRift'
   | 'spiralBurst'
   | 'windVortex'
@@ -473,6 +494,8 @@ export interface ProjectileEntity {
   hitsRemaining: number;
   hitIntervalFrames: number;
   hitCooldown: number;
+  hold?: ContactHold;
+  holding?: boolean;
   colorPrimary: string;
   colorSecondary: string;
   launches?: boolean;
@@ -506,6 +529,11 @@ export interface VfxEntity {
   frame: number;
   duration: number;
   scale: number;
+  impact?: {
+    stop: number;
+    projectile?: ProjectileKind;
+    rising: boolean;
+  };
   fighterSlot?: PlayerSlot;
   anim?: FighterAnimKey;
   animFrame?: number;

@@ -6,6 +6,7 @@ import type {
 export interface Choreography {
   stances: Stances;
   actions: Record<Exclude<MoveId, 'burst'>, PoseTrack>;
+  comboStops: readonly [number, number, number, number, number];
 }
 
 const swings: Record<StrikePart, SfxId> = {
@@ -28,12 +29,16 @@ function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack): HitboxS
   const [a, b] = contactLine(pose, part);
   const blade = part === 'edge' || part === 'shortEdge' || part === 'weapon';
   const radius = pose.chakra?.radius ?? (blade ? 3 : 5);
-  const endFrame = Math.min(hit.endFrame, (track[index + 1]?.[0] ?? move.totalFrames) - 1);
+  // Running feet can change while the same orb stays in the same hand.
+  let next = index + 1;
+  while (part === 'chakra' && next < track.length && track[next][1].chakra === pose.chakra) next++;
+  const endFrame = Math.min(hit.endFrame, (track[next]?.[0] ?? move.totalFrames) - 1);
+  const impact = hit.echo && part !== 'chakra' ? 'echoHit' : impacts[part];
   return {
     ...hit, endFrame,
     offsetX: (a[0] + b[0]) / 2, offsetY: (a[1] + b[1]) / 2,
     width: Math.abs(b[0] - a[0]) + 2 * radius, height: Math.abs(b[1] - a[1]) + 2 * radius,
-    sfx: hit.echo && part !== 'chakra' ? 'echoHit' : impacts[part],
+    sfx: move.id === 'light5' ? (blade ? 'bladeFinish' : 'palmFinish') : impact,
     sparkColor: part === 'chakra' ? '#49caff' : hit.sparkColor,
   };
 }
@@ -57,7 +62,11 @@ function score(move: MoveDef, track: PoseTrack): MoveDef {
     // Free projectiles are advanced once on the release tick.
     if (part === 'chakra' && pose.chakra?.kind === shot.kind && frame === shot.frame) {
       const [x, y] = pose.chakra.center;
-      return { ...shot, energyGainAttacker, offsetX: x - shot.vx, offsetY: y - shot.vy, sfx: 'shurikenThrow', impactSfx: 'vortexHit' };
+      sfxEvents.push({ frame: shot.frame - 12, sfx: 'windRise' });
+      return {
+        ...shot, energyGainAttacker, offsetX: x - shot.vx, offsetY: y - shot.vy,
+        sfx: 'shurikenThrow', impactSfx: shot.impactSfx ?? 'vortexHit',
+      };
     }
     if (frame !== shot.frame || (part !== 'edge' && part !== 'shortEdge')) {
       throw new Error(`${move.displayName}: missing release at ${shot.frame}`);
@@ -66,7 +75,7 @@ function score(move: MoveDef, track: PoseTrack): MoveDef {
     const cross = shot.kind === 'getsugaCross';
     return {
       ...shot, energyGainAttacker, offsetX: (a[0] + b[0]) / 2 - shot.vx, offsetY: (a[1] + b[1]) / 2 - shot.vy,
-        sfx: cross ? 'crossWave' : 'bladeWave', impactSfx: cross ? 'crossHit' : impacts[part],
+      sfx: cross ? 'crossWave' : 'bladeWave', impactSfx: shot.impactSfx ?? (cross ? 'crossHit' : 'moonHit'),
     };
   });
   return {
@@ -83,6 +92,8 @@ export function choreograph(config: FighterConfig, normal: Choreography, awake: 
     for (const id of Object.keys(art.actions) as Array<keyof Choreography['actions']>) {
       form.moves[id] = score(form.moves[id], art.actions[id]);
     }
+    const normals = ['light1', 'light2', 'light3', 'light4', 'light5'] as const;
+    normals.forEach((id, i) => { form.moves[id].hitboxes[0].hitstop = art.comboStops[i]; });
   }
   apply(config, normal);
   apply(config.awakened, awake);

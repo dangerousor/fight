@@ -1,5 +1,5 @@
 import type { FighterPalette } from '../../engine/types';
-import { heavyBlade, splitBlade, unseal } from './bladeFrames';
+import { blackMoonFrames, heavyBlade, splitBlade, unseal } from './bladeFrames';
 import { choreograph } from './choreography';
 import { fighter, form, hit, shot, skill, step } from './kit';
 
@@ -31,8 +31,8 @@ const longBlade = form('normal', {
     }),
   },
 }, {
-  specialNeutral: skill('月牙天冲', '将灵压沿刀锋挥出，跟在月牙后近身', 29, {
-    projectiles: [shot('bladeWave', steel, 10, 5.6, 53, { width: 33, height: 47 })],
+  specialNeutral: skill('月牙天冲', '拔刀快斩，月牙出手后可接方向技', 29, {
+    projectiles: [shot('bladeWave', steel, 10, 10.4, 53, { width: 33, height: 47, lifeFrames: 33, hitstop: 5 })],
   }),
   specialForward: skill('瞬步斩', '踏入劈落，命中可接挑空', 31, {
     velocityEvents: [step(5, 7.5), step(9, 2), step(11, 0)], launcherCancelFrame: 11, cancelEnd: 20,
@@ -56,10 +56,21 @@ const longBlade = form('normal', {
     animation: 'advance', velocityEvents: [step(2, 5, 5)],
     hitboxes: [hit(3, 60, 58, { endFrame: 14, offsetY: -8, height: 49, knockdown: true, knockbackY: 12 })],
   }),
-  super1: skill('黑月牙天冲', '黑色灵压缠刃，下劈后反挑再斩', 40, {
-    projectiles: [10, 20].map((f) => shot('blackGetsuga', '#ff324b', f, 10, 69, {
-      height: f === 10 ? 59 : 72, width: 42, knockdown: f === 20, hitstop: 5,
-    })),
+  super1: skill('黑月牙天冲', '下劈、反挑，蓄力后以第三道月牙击飞', 135, {
+    superFreezeFrames: 32,
+    sfxEvents: [{ frame: 1, sfx: 'bladeGather' }, { frame: blackMoonFrames[2] - 29, sfx: 'bladeGather' }],
+    projectiles: [
+      shot('blackGetsuga', '#ff324b', blackMoonFrames[0], 12, 28, {
+        width: 42, height: 59, lifeFrames: 51, hitstop: 6, hitstun: 43, knockbackX: 2.2,
+      }),
+      shot('blackGetsuga', '#ff324b', blackMoonFrames[1], 14, 28, {
+        width: 42, height: 68, lifeFrames: 44, hitstop: 7, hitstun: 60, knockbackX: 1.15, knockbackY: -5.6,
+      }),
+      shot('blackGetsuga', '#ff324b', blackMoonFrames[2], 15, 82, {
+        width: 42, height: 72, lifeFrames: 41, hitstop: 11, knockdown: true, knockbackX: 9.5, knockbackY: -7.2,
+        impactSfx: 'moonBreak',
+      }),
+    ],
   }),
   superUp: skill('瞬步·三连斩', '挑起、拦空、重劈斩落', 51, {
     aiRange: 88, velocityEvents: [step(3, 8), step(12, 4)],
@@ -124,8 +135,12 @@ const paired = form('awakened', {
       hit(3, 44, 23, { height: 50 }), hit(8, 48, 32, { height: 50, knockbackY: 5 }),
     ],
   }),
-  super1: skill('月牙十字冲·全力', '横月停驻蓄势，纵斩引爆十字月牙', 34, {
-    projectiles: [shot('getsugaCross', ember, 19, 12, 102, { width: 72, height: 72, hitstop: 8, knockdown: true, knockbackX: 9 })],
+  super1: skill('月牙十字冲·全力', '横纵合击，命中后十字停驻再爆开', 58, {
+    superFreezeFrames: 25, sfxEvents: [{ frame: 1, sfx: 'bladeGather' }],
+    projectiles: [shot('getsugaCross', ember, 24, 12, 76, {
+      width: 72, height: 72, hitsRemaining: 2, hitIntervalFrames: 18, hold: { damage: 26, hitstop: 5, sfx: 'crossLock' },
+      hitstop: 10, knockdown: true, knockbackX: 9, knockbackY: -6,
+    })],
   }),
   superUp: skill('两极挑空', '短刃截击，转腰上撩抛飞', 35, {
     aiRange: 69, velocityEvents: [step(3, 7)],

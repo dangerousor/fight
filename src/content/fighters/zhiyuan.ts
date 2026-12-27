@@ -1,6 +1,6 @@
 import type { FighterPalette, HitboxSpec } from '../../engine/types';
 import { choreograph } from './choreography';
-import { echoStrike, swiftPalm, twinPalm, unfold } from './kiteFrames';
+import { echoStrike, shurikenRelease, swiftPalm, twinPalm, unfold } from './kiteFrames';
 import { fighter, form, hit, shot, skill, step } from './kit';
 
 const paletteP1: FighterPalette = {
@@ -44,10 +44,10 @@ const swift = form('normal', {
   specialNeutral: skill('影分身之术', '结印，分身跑入推掌，可接方向派生', 28, {
     echoRange: 134, followFrame: 15, hitboxes: [echo(10, 'push', 42, false, 0, { hitstun: 27 })],
   }),
-  specialForward: skill('螺旋丸', '掌心凝聚后突进，分身越肩补踢', 30, {
-    echoRange: 74, velocityEvents: [step(1, 9), step(6, 0), step(8, -5), step(13, 0)],
-    launcherCancelFrame: 15, cancelEnd: 24,
-    hitboxes: [hit(5, 33, 21, { knockbackX: 1.2 }), echo(15, 'heel', 29, false, 7, { hitstop: 5 })],
+  specialForward: skill('螺旋丸', '持丸踏步突进，分身越肩补踢后可挑空', 40, {
+    echoRange: 138, velocityEvents: [step(5, 10), step(9, 11), step(13, 10), step(17, 9), step(20, -5), step(25, 0)],
+    launcherCancelFrame: 24, cancelEnd: 34,
+    hitboxes: [hit(8, 33, 21, { endFrame: 19, knockbackX: 1.2, hitstop: 5 }), echo(24, 'heel', 29, false, 7, { hitstop: 5 })],
   }),
   specialBack: skill('影分身·诱敌', '后撤，分身迎击追兵', 29, {
     echoRange: 62, velocityEvents: [step(2, -8)], hitboxes: [echo(10, 'push', 44, false, 0, { knockbackY: -5 })],
@@ -65,9 +65,11 @@ const swift = form('normal', {
   airSpecial: skill('螺旋丸·俯冲', '向斜下方俯冲打落', 20, {
     velocityEvents: [step(2, 5, 4)], hitboxes: [hit(4, 30, 48, { endFrame: 11, knockdown: true, knockbackY: 9 })],
   }),
-  super1: skill('风遁·螺旋手里剑', '两名分身协助成形，掷出四刃风旋', 42, {
-    projectiles: [shot('windShuriken', '#58cfff', 19, 9, 133, {
-      width: 50, height: 36, hitstop: 7, knockdown: true, knockbackX: 8, knockbackY: -6,
+  super1: skill('风遁·螺旋手里剑', '分身协力投出，命中卷起两拍再击飞', 57, {
+    superFreezeFrames: 24, sfxEvents: [{ frame: 2, sfx: 'echoIn' }],
+    projectiles: [shot('windShuriken', '#58cfff', shurikenRelease.windShuriken, 9, 85, {
+      hitsRemaining: 3, hitIntervalFrames: 12, hold: { damage: 24, hitstop: 4, sfx: 'windCut' },
+      width: 50, height: 36, hitstop: 9, knockdown: true, knockbackX: 8, knockbackY: -6,
     })],
   }),
   superUp: skill('鸣人连弹', '本体挑起，分身空中追打，最后砸落', 52, {
@@ -106,9 +108,10 @@ const paired = form('awakened', {
   specialNeutral: skill('影分身·夹击', '正面冲掌，背后踢回', 29, {
     followFrame: 20, echoRange: 142, hitboxes: [echo(8, 'push', 23), echo(16, 'heel', 26, true)],
   }),
-  specialForward: skill('仙法·螺旋丸', '本体持丸突入，分身从背后踢回', 30, {
-    echoRange: 80, velocityEvents: [step(1, 10), step(6, 0)], launcherCancelFrame: 14, cancelEnd: 23,
-    hitboxes: [hit(5, 36, 26, { knockbackX: 1.6 }), echo(14, 'heel', 29, true, 2, { knockbackX: 3.5, hitstop: 5 })],
+  specialForward: skill('仙法·螺旋丸', '持丸加速突进，分身从背后踢回', 36, {
+    echoRange: 146, velocityEvents: [step(4, 13), step(8, 14), step(12, 14), step(16, 7), step(17, 0)],
+    launcherCancelFrame: 21, cancelEnd: 30,
+    hitboxes: [hit(7, 36, 26, { endFrame: 16, knockbackX: 1.6, hitstop: 5 }), echo(21, 'heel', 29, true, 2, { knockbackX: 3.5, hitstop: 5 })],
   }),
   specialBack: skill('影分身·截击', '抽身，两侧分身前后截击', 32, {
     velocityEvents: [step(2, -9)], echoRange: 102, hitboxes: [echo(9, 'push', 18), echo(17, 'push', 21, true)],
@@ -129,8 +132,11 @@ const paired = form('awakened', {
     velocityEvents: [step(1, 5, -2)], echoRange: 73,
     hitboxes: [hit(4, 32, 26), echo(12, 'dive', 29, true, 5, { knockbackY: 10, knockdown: true })],
   }),
-  super1: skill('熔遁·螺旋手里剑', '熔岩核心外包风刃，命中击飞', 39, {
-    projectiles: [shot('lavaShuriken', '#ff6129', 18, 11, 106, {
+  super1: skill('熔遁·螺旋手里剑', '熔岩风刃快速连切，碎裂后击飞', 51, {
+    superFreezeFrames: 22,
+    projectiles: [shot('lavaShuriken', '#ff6129', shurikenRelease.lavaShuriken, 11, 70, {
+      hitsRemaining: 3, hitIntervalFrames: 9, hold: { damage: 18, hitstop: 3, sfx: 'windCut' },
+      impactSfx: 'lavaBreak',
       width: 56, height: 40, hitstop: 7, knockdown: true, knockbackX: 9, knockbackY: -7,
     })],
   }),
@@ -140,9 +146,12 @@ const paired = form('awakened', {
       echo(20, 'heel', 31, false, 43), echo(27, 'giant', 36, true, 55, { knockdown: true, knockbackY: 13 }),
     ],
   }),
-  superDown: skill('尾兽玉螺旋手里剑', '由求道玉凝成暗色核心，蓄势后投出', 43, {
-    groundOnly: true, projectiles: [shot('beastShuriken', '#a66bff', 23, 9.5, 129, {
-      width: 66, height: 48, hitstop: 9, knockdown: true, knockbackX: 10, knockbackY: -7,
+  superDown: skill('尾兽玉螺旋手里剑', '暗色核心卷住对手，收缩后爆开', 69, {
+    groundOnly: true, superFreezeFrames: 27,
+    projectiles: [shot('beastShuriken', '#a66bff', shurikenRelease.beastShuriken, 9.5, 87, {
+      hitsRemaining: 3, hitIntervalFrames: 15, hold: { damage: 21, hitstop: 4, sfx: 'windCut' },
+      impactSfx: 'beastBreak',
+      width: 66, height: 48, hitstop: 11, knockdown: true, knockbackX: 10, knockbackY: -7,
     })],
   }),
 });

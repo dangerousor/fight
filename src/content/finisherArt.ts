@@ -2,9 +2,9 @@ import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE, METEOR_FINISH, METEOR_START, TH
 import { getHitboxWorldRect } from '../engine/combat';
 import { fighterPalette } from '../engine/forms';
 import { contactLine, poseIndex } from '../engine/poses';
-import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, type FighterRuntime, type PoseTrack, type ProjectileEntity, type SuperCutInState } from '../engine/types';
+import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, type FighterRuntime, type PoseTrack, type ProjectileEntity, type SuperCutInState, type VfxEntity } from '../engine/types';
 import { drawFighterSprite } from './pixelPainter';
-import { drawShuriken } from './chakraArt';
+import { drawShuriken, drawWindField } from './chakraArt';
 
 type Ink = CanvasRenderingContext2D;
 const TURN = 2 * Math.PI;
@@ -280,8 +280,7 @@ function drawMeteors(c: Ink, f: FighterRuntime, opponent: FighterRuntime): void 
 
 function moon(c: Ink, width: number, height: number, color: string, dark: boolean) {
   const x = width / 2, y = height / 2;
-  c.save();
-  for (const [scale, fill, bend] of [[1.08, color, 0.33], [1, '#fffdde', 0.64], [0.95, dark ? '#100b21' : color, 0.9]] as const) {
+  for (const [scale, fill, bend] of [[1.06, color, -0.16], [1, '#fffdde', 0.04], [0.91, dark ? '#100817' : color, 0.22]] as const) {
     c.beginPath();
     c.moveTo(-x * scale, -y * scale);
     c.bezierCurveTo(x * 1.58 * scale, -y * 0.62, x * 1.58 * scale, y * 0.62, -x * scale, y * scale);
@@ -289,12 +288,12 @@ function moon(c: Ink, width: number, height: number, color: string, dark: boolea
     c.fillStyle = fill;
     c.fill();
   }
-  polygon(c, dark ? '#ff395c' : '#ffffe9', -x * 1.9, 0, x * 0.74, -2, x, 0, x * 0.6, 1);
-  c.restore();
+  polygon(c, dark ? '#ff395c' : '#ffffe9', -x * 2.1, 0, x * 0.52, -2, x, 0, x * 0.6, 1);
+  glint(c, x * 0.83, 0, x * 0.35);
 }
 
 function horizontalMoon(c: Ink, r: number, color: string) {
-  for (const [edge, fill] of [[0.52, color], [0.39, '#fffef5']] as const) {
+  for (const [edge, fill] of [[0.65, '#b4430c'], [0.57, color], [0.36, '#fffef5']] as const) {
     c.beginPath();
     c.moveTo(-r, -r * 0.22);
     c.quadraticCurveTo(0, r * edge, r, -r * 0.22);
@@ -304,20 +303,40 @@ function horizontalMoon(c: Ink, r: number, color: string) {
   }
 }
 
-function drawGetsuga(c: Ink, p: ProjectileEntity, clock: number) {
+function drawGetsuga(c: Ink, p: ProjectileEntity, clock: number, still: boolean) {
   const r = p.width / 2;
   const color = p.colorPrimary;
+  const dark = p.kind === 'blackGetsuga';
   c.scale(p.facing, 1);
   c.rotate(Math.atan2(p.vy, Math.abs(p.vx)));
-  c.save();
-  c.globalAlpha = 0.46;
-  for (let i = 0; i < 9; i++) {
-    const y = (i - 4) * p.height * 0.083;
-    const tail = (i * 11 + clock * 3) % 29;
-    polygon(c, i % 3 ? color : '#fff5d4', -r - tail, y, r * 0.4, y - 1.1, r * 0.55, y + 1.2);
+  if (!p.holding) {
+    c.save();
+    const sweep = dark && !p.knockdown ? (p.knockbackY < 0 ? 1 : -1) : 0;
+    const trail = still ? 0.45 : Math.min(1, clock / 4);
+    for (let i = 0; i < 11; i++) {
+      const u = (i - 5) / 6;
+      const y = u * p.height / 2;
+      const x = r * (0.69 - 1.35 * u * u);
+      const len = (1 - u * u * 0.6) * (32 + (i * 17 + clock * 4) % 32) * trail * (p.knockdown ? 1.45 : 1);
+      const tailY = y + sweep * len * 0.19;
+      c.globalAlpha = dark ? 0.85 : 0.51;
+      polygon(c, dark ? '#1b0719' : color, x, y - 4, x - len, tailY, x - len * 0.24, y + 2, x, y + 4);
+      polygon(c, dark ? color : '#ffffd9', x - len, tailY, x, y - 0.85, x, y + 0.9);
+    }
+    c.restore();
   }
-  c.restore();
   if (p.kind === 'getsugaCross') {
+    if (p.holding) {
+      const charge = still ? 0.55 : 1 - p.hitCooldown / p.hitIntervalFrames;
+      const close = 1 - charge ** 3 * 0.45;
+      c.scale(close, close);
+      for (let i = 0; i < 8; i++) {
+        c.rotate(Math.PI / 4);
+        const d = r * (0.35 + (1 - charge) * (0.75 + (i % 2) * 0.55));
+        polygon(c, color, d, -1.5, d + 9, 0, d - 5, 1);
+      }
+      ellipse(c, '#fff5a8', 0, 0, r, r, 0, 1.1);
+    }
     for (const angle of [0, Math.PI / 2]) {
       c.save();
       c.rotate(angle);
@@ -328,19 +347,61 @@ function drawGetsuga(c: Ink, p: ProjectileEntity, clock: number) {
     c.rotate(Math.PI / 4);
     glint(c, 0, 0, r * 0.38, '#ffdf5c');
   } else {
-    moon(c, p.width, p.height, color, p.kind === 'blackGetsuga');
+    moon(c, p.width, p.height, color, dark);
   }
 }
 
-export function drawWeaponShot(c: Ink, p: ProjectileEntity, frame: number): void {
+export function drawBladeBurst(c: Ink, v: VfxEntity, t: number, still: boolean): void {
+  const cross = v.kind === 'crossRift';
+  const dark = v.impact?.projectile === 'blackGetsuga';
+  const stop = v.impact?.stop ?? 1;
+  const cut = still ? 1 : 1 - (1 - Math.min(1, v.frame / stop)) ** 3;
+  const scatter = still ? 0.15 : Math.max(0, v.frame - stop) / (v.duration - stop);
+  const r = (23 + stop * 3) * (0.55 + 0.45 * cut + scatter * 0.45);
+  const width = (cross ? 8 : 13) * (1 - t);
+  const deep = dark ? '#120819' : '#dd5110';
+  c.globalAlpha = Math.min(1, (1 - t) * 1.45);
+  c.scale(v.facing, 1);
+  if (v.y + r >= GROUND_Y) {
+    ellipse(c, v.color, 0, GROUND_Y - v.y, r, 3 * (1 - t));
+    ellipse(c, '#fff5cc', 0, GROUND_Y - v.y, r * 0.76, 1);
+  }
+  if (dark && v.scale > 1) {
+    for (let i = 0; i < 9; i++) {
+      const x = (i - 4) * r * 0.26;
+      const y = -r * (0.65 + (i * 7 % 9) * 0.086);
+      const tip = x * 1.17 + r * 0.41;
+      polygon(c, deep, x * 0.65 - 9, 15, x, y * 0.41, tip, y, x + 6, y * 0.22, x * 0.65 + 6, 18);
+      polygon(c, v.color, x, y * 0.41, tip, y, x + 5, y * 0.32, x - 1, y * 0.41, x * 0.68, 10);
+    }
+  }
+  if (!cross) c.rotate(v.impact?.rising ? -1 : 1);
+  for (let i = 0; i < (cross ? 4 : 2); i++) {
+    c.rotate(cross ? Math.PI / 2 : Math.PI);
+    const gap = r * scatter;
+    polygon(c, deep, gap, -width, r * 1.35, 0, gap, width);
+    polygon(c, v.color, gap, -width * 0.73, r * 1.28, 0, gap, width * 0.7);
+    polygon(c, dark ? '#0e0817' : '#fff7b7', gap, -width * 0.41, r, 0, gap, width * 0.53);
+    polygon(c, '#fffef1', gap, -1.7, r * 1.45, 0, gap, 1.5);
+    for (let j = 0; j < 6; j++) {
+      const x = r * (0.13 + ((j * 13 + i * 3) % 17) * 0.049 + scatter * 0.6);
+      const y = (j % 2 ? 1 : -1) * (7 + j * 1.2 + (cut + scatter * 3) * (3 + j));
+      polygon(c, j % 3 ? v.color : deep, x - 17, y * 0.6, x, y - 2, x + 7, y + 1, x, y + 2);
+    }
+  }
+}
+
+export function drawWeaponShot(c: Ink, p: ProjectileEntity, tick: number, still: boolean): void {
+  const frame = still ? 0 : tick;
   c.translate(p.x, p.y);
   if (p.kind === 'bladeWave' || p.kind === 'blackGetsuga' || p.kind === 'getsugaCross') {
-    drawGetsuga(c, p, frame);
+    drawGetsuga(c, p, frame, still);
     return;
   }
   if (p.kind === 'windShuriken' || p.kind === 'lavaShuriken' || p.kind === 'beastShuriken') {
     c.scale(p.facing, 1);
-    drawShuriken(c, p.kind, p.width / 2, p.height / 2, frame);
+    if (p.holding) drawWindField(c, p, frame, still);
+    else drawShuriken(c, p.kind, p.width / 2, p.height / 2, frame, true);
     return;
   }
   c.scale(p.facing * p.width / 20, p.height / 16);
@@ -376,7 +437,7 @@ export function drawWeaponShot(c: Ink, p: ProjectileEntity, frame: number): void
   }
 }
 
-export function drawTrace(c: Ink, track: PoseTrack, frame: number, color: string, still: boolean): void {
+export function drawTrace(c: Ink, track: PoseTrack, frame: number, color: string, still: boolean, dark = false): void {
   const index = poseIndex(track, frame);
   const [start, pose, part] = track[index];
   const age = frame - start;
@@ -393,7 +454,8 @@ export function drawTrace(c: Ink, track: PoseTrack, frame: number, color: string
     const length = Math.hypot(b[1] - a[1], b[0] - a[0]);
     const steel = part === 'weapon' ? '#ecfaff' : part === 'shortEdge' ? '#f9e997' : color;
     // Interpolate both the grip and the angle: the tip does not orbit the torso.
-    for (const [rim, width, ink] of [[1, 0.39, steel], [0.94, 0.055, '#fffbe2'], [0.72, 0.035, '#fff']] as const) {
+    for (const [rim, width, ink] of [[1, 0.43, steel], [0.95, dark ? 0.31 : 0.07, dark ? '#12081b' : '#fffbe2'],
+      [0.91, 0.026, '#fff'], [0.68, 0.035, '#fff']] as const) {
       const path: number[] = [];
       for (let i = 0; i <= 24; i++) {
         const t = (i <= 12 ? i : 24 - i) / 12;
@@ -469,14 +531,20 @@ function drawSplit(c: Ink, track: PoseTrack, frame: number, color: string, still
   }
 }
 
-function windUpBlade(c: Ink, f: FighterRuntime, track: PoseTrack, color: string) {
+function windUpBlade(c: Ink, f: FighterRuntime, track: PoseTrack, color: string, still: boolean) {
+  const move = f.currentMove;
+  if (!move) return;
   const frame = f.stateFrame;
-  const shot = f.currentMove?.projectiles?.find((p) => p.frame > frame);
-  const charging = f.currentMove?.id === 'specialMotion' && !f.moveAwakened && frame < f.currentMove.hitboxes[0].startFrame;
+  const shot = move.projectiles?.find((p) => p.frame > frame);
+  const charging = move.id === 'specialMotion' && !f.moveAwakened && frame < move.hitboxes[0].startFrame;
   if (!shot && !charging) return;
   const pose = track[poseIndex(track, frame)][1];
   if (!pose.edge) return;
   const dark = shot?.kind === 'blackGetsuga';
+  const heavy = dark && shot.knockdown;
+  const until = (shot?.frame ?? move.hitboxes[0].startFrame) - frame;
+  const buildup = 1 - (until - 1) / (heavy ? 29 : dark ? 14 : 16);
+  if (buildup <= 0 && shot?.kind !== 'getsugaCross') return;
   const ink = dark ? '#ff2344' : color;
   if (shot?.kind === 'getsugaCross') {
     const held = track.find(([, , part]) => part === 'shortEdge');
@@ -484,18 +552,31 @@ function windUpBlade(c: Ink, f: FighterRuntime, track: PoseTrack, color: string)
       c.save();
       c.translate(shot.offsetX + shot.vx, shot.offsetY + shot.vy);
       horizontalMoon(c, shot.width / 2, ink);
-      glint(c, 0, 0, 4 + 0.4 * (frame - held[0]));
+      const t = (frame - held[0]) / (shot.frame - held[0]);
+      glint(c, 0, 0, 4 + 8 * t);
+      if (!still) glint(c, shot.width * (t - 0.5), -2, 4);
       c.restore();
     }
   }
+  if (buildup <= 0) return;
   const [a, b] = contactLine(pose, 'edge');
   c.save();
   c.translate(...a);
   c.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  c.globalAlpha = Math.min(0.85, frame / 7);
-  polygon(c, ink, 0, -3, len * 0.65, -7, len + 6, 0, len * 0.65, 6, 0, 3);
-  polygon(c, dark ? '#110822' : '#fffce0', 1, -2, len * 0.6, -5, len + 4, 0, len * 0.6, 5, 1, 2);
+  c.globalAlpha = Math.min(0.95, buildup * 1.8);
+  const w = 4 + buildup * (heavy ? 11 : 4);
+  polygon(c, ink, 0, -3, len * 0.65, -w, len + w, 0, len * 0.65, w, 0, 3);
+  polygon(c, dark ? '#110822' : '#fffce0', 1, -2, len * 0.6, 2 - w, len + w - 2, 0, len * 0.6, w - 2, 1, 2);
+  if (dark && !still) {
+    for (let i = 0; i < (heavy ? 16 : 7); i++) {
+      const phase = (i * 7 + frame) % 15 / 15;
+      const x = (i * 13 % 41) + 8;
+      const y = (i % 2 ? 1 : -1) * (1 - phase) * (heavy ? 45 : 24);
+      polygon(c, i % 3 ? ink : '#ffefdb', x + 15, y, x, y * 0.55, x + 5, y * 0.57 + 1.6);
+    }
+  }
+  glint(c, len + 2, 0, (heavy ? 15 : 7) * buildup);
   c.restore();
 }
 
@@ -507,8 +588,9 @@ export function drawFinisher(c: Ink, f: FighterRuntime, opponent: FighterRuntime
     const p = fighterPalette(f.config, f.useAltPalette, f.moveAwakened);
     if (f.currentMove.id === 'burst') drawSplit(c, f.currentMove.track, f.stateFrame, p.auraPrimary, still);
     else {
-      if (f.config.theme === 'blade') windUpBlade(c, f, f.currentMove.track, p.auraPrimary);
-      drawTrace(c, f.currentMove.track, f.stateFrame, p.auraPrimary, still);
+      const shot = f.currentMove.projectiles?.[0];
+      if (f.config.theme === 'blade') windUpBlade(c, f, f.currentMove.track, p.auraPrimary, still);
+      drawTrace(c, f.currentMove.track, f.stateFrame, shot?.colorPrimary ?? p.auraPrimary, still, shot?.kind === 'blackGetsuga');
     }
     c.restore();
     return;

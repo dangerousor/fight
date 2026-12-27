@@ -19,9 +19,10 @@ export function hit(frame: number, reach: number, damage: number, details: Parti
 
 export function shot(kind: ProjectileKind, color: string, frame: number, vx: number, damage: number,
   details: Partial<ProjectileSpawnSpec> = {}): ProjectileSpawnSpec {
+  const blockedDamage = damage + (details.hold?.damage ?? 0) * ((details.hitsRemaining ?? 1) - 1);
   return {
     frame, kind, offsetX: 23, offsetY: -26, vx, vy: 0, width: 20, height: 16,
-    lifeFrames: 60, damage, chipDamage: Math.max(2, Math.round(damage * 0.14)),
+    lifeFrames: 60, damage, chipDamage: Math.max(2, Math.round(blockedDamage * 0.14)),
     hitstun: 22, blockstun: 11, knockbackX: 3, knockbackY: 0, hitstop: 3,
     hitsRemaining: 1, hitIntervalFrames: 6, colorPrimary: color, colorSecondary: '#fff',
     sfx: 'kiBlast', ...details,

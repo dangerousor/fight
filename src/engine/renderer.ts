@@ -1,6 +1,6 @@
 import { drawChakraCloak, drawHeldChakra, drawSmoke, drawVortex } from '../content/chakraArt';
 import { windAssist } from '../content/fighters/kiteFrames';
-import { drawFinisher, drawTrace, drawUltimateIntro, drawWeaponShot } from '../content/finisherArt';
+import { drawBladeBurst, drawFinisher, drawTrace, drawUltimateIntro, drawWeaponShot } from '../content/finisherArt';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
 import { assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
@@ -34,7 +34,8 @@ function clamp(v: number, min: number, max: number): number {
 function behindFighters(v: VfxEntity): boolean {
   // Keep the silhouette visible through impact freezes and ground eruptions.
   return v.kind === 'dashAfterimage' || v.kind === 'groundCrack' || v.kind === 'dust' ||
-    v.kind === 'flamePillar' || v.kind === 'explosion' || v.kind === 'windVortex' || v.kind === 'crossRift';
+    v.kind === 'flamePillar' || v.kind === 'explosion' || v.kind === 'windVortex' || v.kind === 'crossRift' ||
+    v.kind === 'moonBurst';
 }
 
 function overlayRow(state: MatchState, cam: StageCamera, left: number, width: number, rows: number[]): number {
@@ -118,9 +119,12 @@ export class PixelRenderer {
     ctx.imageSmoothingEnabled = false;
     this.cam = frameFighters(state.fighters, state.phase === 'intro' ? undefined : this.cam);
 
-    const shake = !this.reducedMotion && state.shakeFrames > 0 ? state.shakeIntensity : 0;
-    const shakeX = Math.round(Math.sin(state.frameCount * 1.9) * shake);
-    const shakeY = Math.round(Math.cos(state.frameCount * 2.3) * shake * 0.7);
+    const impact = state.vfx.find((v) => v.impact && v.frame <= v.impact.stop + 2);
+    const decay = impact?.impact ? (1 - (impact.frame - 1) / (impact.impact.stop + 2)) ** 2 : 1;
+    const shake = !this.reducedMotion && state.shakeFrames > 0 ? state.shakeIntensity * decay : 0;
+    const shakeX = Math.round(impact ? -impact.facing * Math.cos((impact.frame - 1) * 1.56) * shake :
+      Math.sin(state.frameCount * 1.9) * shake);
+    const shakeY = Math.round(Math.cos((impact?.frame ?? state.frameCount) * 2.3) * shake * 0.7);
 
     const camWithShake: StageCamera = {
       x: this.cam.x + shakeX,
@@ -130,7 +134,8 @@ export class PixelRenderer {
 
     const superTheme = state.superCutIn.active
       ? state.superCutIn.theme
-      : state.fighters.find((f) => f.currentMove?.ultimate)?.config.theme ?? null;
+      : state.fighters.find((f) => f.currentMove?.ultimate)?.config.theme ??
+        (state.projectiles.some((p) => p.kind === 'beastShuriken') ? 'kite' : null);
 
     // 1) Parallax stage
     renderMartialArenaStage(ctx, camWithShake, state.frameCount, superTheme);
@@ -178,7 +183,7 @@ export class PixelRenderer {
 
     const spin = spiralPose(state.fighters[0]) ?? spiralPose(state.fighters[1]);
     for (const f of drawOrder) {
-      this.drawFighter(ctx, f, state.frameCount, spin?.angle ?? 0);
+      this.drawFighter(ctx, f, state, spin?.angle ?? 0);
     }
 
     // Projectiles
@@ -190,6 +195,18 @@ export class PixelRenderer {
     for (const v of state.vfx) {
       if (!behindFighters(v)) {
         this.drawVfx(ctx, v, state);
+      }
+      if (v.impact && v.frame <= 4) {
+        ctx.save();
+        ctx.translate(v.x, v.y);
+        ctx.scale(v.facing, 1);
+        ctx.rotate(v.kind === 'moonBurst' ? (v.impact.rising ? -1 : 1) : -0.12);
+        const reach = 5 + v.impact.stop * 1.65;
+        ctx.globalAlpha = (this.reducedMotion ? 0.4 : 1) * (5 - v.frame) / 4;
+        ctx.fillStyle = '#fffef2';
+        ctx.fillRect(-reach, -1, reach * 2, 2);
+        ctx.fillRect(-1, -reach * 0.55, 2, reach * 1.1);
+        ctx.restore();
       }
     }
 
@@ -248,7 +265,8 @@ export class PixelRenderer {
     }
   }
 
-  private drawFighter(ctx: CanvasRenderingContext2D, f: FighterRuntime, frameCount: number, rotation: number): void {
+  private drawFighter(ctx: CanvasRenderingContext2D, f: FighterRuntime, state: MatchState, rotation: number): void {
+    const { frameCount } = state;
     // Ground shadow scales with altitude
     const airHeight = Math.max(0, GROUND_Y - f.y);
     const shadowScale = clamp(1 - airHeight / 170, 0.35, 1);
@@ -285,8 +303,9 @@ export class PixelRenderer {
       ctx.globalAlpha = 0.6;
     }
 
-    // Crisp brief bright hit flash without touching the stage background
-    if (f.state === 'hurt' && f.stateFrame <= 2) {
+    // The pose stays frozen for the entire stop, the contact light does not.
+    const impact = state.vfx.find((v) => v.fighterSlot === f.slot && v.impact && v.frame <= v.impact.stop + 3);
+    if (!this.reducedMotion && (impact ? impact.frame <= 2 : f.state === 'hurt' && f.stateFrame <= 2)) {
       ctx.filter = 'brightness(2.4)';
     }
     drawFighterSprite(ctx, sprite);
@@ -295,7 +314,7 @@ export class PixelRenderer {
     if (track) {
       const [, pose, part] = track[poseIndex(track, f.stateFrame)];
       if (part !== 'chakra' || pose.chakra?.kind === 'rasengan') {
-        drawHeldChakra(ctx, pose, f.stateFrame, this.reducedMotion);
+        drawHeldChakra(ctx, pose, f.stateFrame, this.reducedMotion, f.vx * f.facing > 1);
       }
     }
     ctx.restore();
@@ -533,7 +552,7 @@ export class PixelRenderer {
       ctx.fill();
     } else {
       const clock = p.impactSfx ? p.maxLife - p.life : frameCount;
-      drawWeaponShot(ctx, p, this.reducedMotion ? 0 : clock);
+      drawWeaponShot(ctx, p, clock, this.reducedMotion);
     }
     ctx.restore();
   }
@@ -573,50 +592,49 @@ export class PixelRenderer {
         break;
       }
       case 'windVortex':
+      case 'windCut':
       case 'spiralBurst': {
         ctx.translate(cx, cy);
-        drawVortex(ctx, v.color, t, v.kind === 'windVortex', this.reducedMotion);
+        drawVortex(ctx, v, t, this.reducedMotion);
         break;
       }
+      case 'moonBurst':
       case 'crossRift': {
         ctx.translate(cx, cy);
-        ctx.globalAlpha = alpha;
-        const r = this.reducedMotion ? 34 : 24 + t * 40;
-        for (let i = 0; i < 4; i++) {
-          ctx.rotate(Math.PI / 2);
-          ctx.fillStyle = v.color;
-          ctx.beginPath();
-          ctx.moveTo(0, -7 * alpha);
-          ctx.lineTo(r, 0);
-          ctx.lineTo(0, 7 * alpha);
-          ctx.fill();
-          ctx.fillStyle = '#ffffeb';
-          ctx.fillRect(0, -alpha, r, 2 * alpha);
-        }
+        drawBladeBurst(ctx, v, t, this.reducedMotion);
         break;
       }
       case 'edgeSpark':
       case 'palmSpark': {
         const edge = v.kind === 'edgeSpark';
+        const travel = this.reducedMotion ? 0.3 : 1 - alpha ** 3;
+        const weight = v.scale * (0.72 + (v.impact?.stop ?? 3) * 0.058);
         ctx.translate(cx, cy);
-        ctx.scale(v.facing * v.scale, v.scale);
+        ctx.scale(v.facing * weight, weight);
         ctx.globalAlpha = alpha;
-        for (let i = 0; i < 9; i++) {
-          const len = (i === 0 && edge ? 37 : 9 + i * 1.5) * (0.72 + t);
-          const base = t * len;
-          const w = (edge ? 1.3 : 2.2) * alpha;
+        if (!edge) {
+          ctx.strokeStyle = '#fff4b6';
+          ctx.lineWidth = 3 * alpha;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 6 + travel * 13, 9 + travel * 17, -0.23, -1.95, 1.85);
+          ctx.stroke();
+        }
+        for (let i = 0; i < 10; i++) {
+          const len = (i < 2 && edge ? 39 : 9 + (i * 13) % 17) * (0.69 + travel * 0.65);
+          const base = t * len * 0.93;
+          const w = (edge ? 1.7 : 3.5) * alpha;
           ctx.save();
-          ctx.rotate(i * 2.41 - (edge ? 0.85 : 0.25));
-          ctx.fillStyle = i % 3 === 0 ? '#fffce0' : v.color;
+          ctx.rotate(i < 2 && edge ? Math.PI * i - 0.85 : i * 2.41 - 0.25);
+          ctx.fillStyle = i % 3 === 2 ? '#fffce0' : v.color;
           ctx.beginPath();
           ctx.moveTo(base, -w);
           ctx.lineTo(len, 0);
           ctx.lineTo(base, w);
           ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(base, -0.42, (len - base) * 0.87, 0.84);
           ctx.restore();
         }
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(-3, -3, 6, 6);
         break;
       }
       case 'hitSpark': {
@@ -1054,6 +1072,10 @@ export class PixelRenderer {
 
   private drawShoutBanners(ctx: CanvasRenderingContext2D, state: MatchState, cam: StageCamera): void {
     for (const b of state.banners) {
+      const actor = state.fighters[b.slot];
+      const shot = actor.currentMove?.projectiles?.[0];
+      // The cut-in already names the move. Keep its overhead silhouette clear until release.
+      if (shot?.kind.endsWith('Shuriken') && actor.stateFrame < shot.frame && b.text === actor.currentMove?.displayName) continue;
       const alpha = Math.min(1, b.framesLeft / 14);
       const isLeft = b.slot === 0;
       const x = isLeft ? 16 : LOGIC_WIDTH - 16;
@@ -1063,7 +1085,7 @@ export class PixelRenderer {
       ctx.font = 'bold 11px "PingFang SC", sans-serif';
       const tw = Math.max(ctx.measureText(b.text).width, b.subText ? ctx.measureText(b.subText).width * 0.8 : 0) + 16;
       const bx = isLeft ? x : x - tw;
-      const y = overlayRow(state, cam, bx, tw, state.fighters[b.slot].config.stances ? [212, 128, 76] : [212, 128]);
+      const y = overlayRow(state, cam, bx, tw, actor.config.stances ? [212, 128, 76] : [212, 128]);
 
       ctx.fillStyle = 'rgba(10, 14, 28, 0.84)';
       ctx.fillRect(bx, y - 13, tw, b.subText ? 26 : 18);
@@ -1132,6 +1154,7 @@ export class PixelRenderer {
       if (f.state === 'attack' && f.currentMove) {
         ctx.strokeStyle = '#f43f5e';
         for (const hb of f.currentMove.hitboxes) {
+          if (f.currentMove.track && f.moveHitIds.has(hb.id) && !state.hitstopFrames) continue;
           if (f.stateFrame >= hb.startFrame && f.stateFrame <= hb.endFrame) {
             const r = getHitboxWorldRect(f, hb);
             ctx.strokeRect(r.x, r.y, r.w, r.h);

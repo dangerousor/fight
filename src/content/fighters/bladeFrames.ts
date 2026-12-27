@@ -48,7 +48,15 @@ const plummet = sword([3, -16], [12, -26], [10, -9], [-14, -15], [21, -15], 45, 
 const stumble = recoil(sword([-3, -17], [-11, -27], [12, -3], [-12, -1], [4, -18], 15, -7));
 const fall = recoil(sword([-4, -16], [-8, -29], [13, -1], [-13, -1], [4, -21], -79, 1), true);
 
+export const blackMoonFrames = [13, 51, 107] as const;
+const [downstroke, upswing, cleaver] = blackMoonFrames;
+const coilLow = sword([-6, -13], [-2, -26], [18, -1], [-16, -1], [8, -14], 12, -2);
+const highGuard = sword([-2, -20], [-4, -34], [14, -1], [-16, -1], [6, -42], -79, 5);
+const drawBack = sword([-8, -14], [-10, -28], [17, -1], [-18, -1], [-13, -33], -163, 11);
+const fullReach = sword([9, -14], [17, -25], [22, -1], [-19, -1], [31, -24], -6, 18);
+
 export const heavyBlade: Choreography = {
+  comboStops: [4, 4, 6, 4, 10],
   stances: {
     idle: [rest, { ...rest, wind: 2 }, exhale, { ...exhale, wind: 4 }, exhale, { ...rest, wind: -1 }],
     run: [
@@ -84,7 +92,13 @@ export const heavyBlade: Choreography = {
     waveSkim: [[1, load], [3, parry], [5, sweep, 'edge'], [10, sink], [18, drag], [24, guard]],
     waveRush: [[1, draw], [3, load], [5, thrust, 'edge'], [15, chop], [19, drag], [25, guard]],
     waveRetreat: [[1, load], [3, crest], [4, chop, 'edge'], [7, drag], [10, rise, 'edge'], [15, finish], [21, parry], [27, guard]],
-    super1: [[1, across], [5, cock], [8, stepIn], [9, crest], [10, chop, 'edge'], [14, sink], [17, draw], [20, rise, 'edge'], [24, finish], [30, parry], [37, guard]],
+    super1: [
+      [1, unsheathe], [5, cock], [9, stepIn], [12, crest], [downstroke, chop, 'edge'],
+      [17, sink], [24, grounded], [31, drag], [38, coilLow], [46, draw], [49, sweep], [upswing, rise, 'edge'],
+      [54, crest], [60, highGuard], [67, parry], [74, load], [80, across], [86, drawBack],
+      [94, { ...drawBack, wind: 17 }], [99, cock], [103, stepIn], [106, crest], [cleaver, fullReach, 'edge'],
+      [112, sink], [119, grounded], [125, drag], [131, guard],
+    ],
     superUp: [[1, draw], [4, grounded], [6, sweep], [8, rise, 'edge'], [11, finish], [14, lift], [16, crest, 'edge'], [19, cock], [22, stepIn], [24, chop, 'edge'], [27, sink], [34, grounded], [42, drag], [48, guard]],
     superDown: [[1, lift], [5, cock], [11, stepIn], [13, crest], [14, chop, 'edge'], [18, grounded], [22, draw], [25, sweep, 'edge'], [30, sink], [39, drag], [48, guard]],
   },
@@ -115,6 +129,7 @@ const stagger = recoil(sword([-3, -17], [-12, -28], [10, -4], [-14, -1], [2, -15
 const down = recoil(sword([-1, -17], [-6, -29], [11, -2], [-12, -1], [5, -23], -80, 0, [[-6, -19], -86]), true);
 
 export const splitBlade: Choreography = {
+  comboStops: [3, 4, 3, 5, 9],
   stances: {
     idle: [twinGuard, { ...twinGuard, wind: 2 }, twinRest, { ...twinRest, wind: 5 }, twinRest, { ...twinGuard, wind: -1 }],
     run: [
@@ -150,7 +165,10 @@ export const splitBlade: Choreography = {
     waveSkim: [[1, scissor], [3, press], [5, rake, 'edge'], [10, low], [18, coil], [24, prowl]],
     waveRush: [[1, close], [3, catchStep], [5, returnCut, 'edge'], [15, high], [20, split], [26, open]],
     waveRetreat: [[1, low], [3, scissor], [4, hookUp, 'shortEdge'], [7, press], [10, rake, 'edge'], [15, coil], [22, prowl]],
-    super1: [[1, close], [4, scissor], [6, horizontal, 'shortEdge'], [11, overhead], [16, press], [19, cleave, 'edge'], [23, rake], [27, low], [32, twinGuard]],
+    super1: [
+      [1, close], [4, scissor], [7, horizontal, 'shortEdge'], [12, overhead], [18, { ...overhead, wind: 14 }],
+      [22, press], [24, cleave, 'edge'], [29, rake], [35, low], [43, coil], [48, open], [54, twinGuard],
+    ],
     superUp: [[1, scissor], [3, close], [5, catchStep, 'shortEdge'], [8, hookUp], [10, low], [12, coil], [14, high, 'edge'], [19, split], [25, scissor], [31, open]],
     superDown: [[1, coil], [3, scissor], [5, catchStep, 'shortEdge'], [8, turn], [11, split], [13, press], [14, rake, 'edge'], [18, low], [25, coil], [32, prowl]],
   },

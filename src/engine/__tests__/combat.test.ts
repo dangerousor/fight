@@ -314,12 +314,13 @@ describe('BVN 6-button fighting engine', () => {
       const [actor, target] = state.fighters;
       actor.burstFrames = 2;
       target.x = actor.x + side * 56;
-      const opening = advance(state, 11, { specialPressed: true, right: side === 1, left: side === -1 });
+      const opening = advance(state, 1, { specialPressed: true, right: side === 1, left: side === -1 });
       const strike = actor.currentMove!.hitboxes[1];
+      for (let i = 0; i < 25 && !echoActor(actor, strike); i++) opening.push(...advance(state, 1));
       const start = echoActor(actor, strike)!;
       expect(start.facing).toBe(-side);
       expect((start.x - target.x) * side).toBeGreaterThan(24);
-      const action = opening.concat(advance(state, 6));
+      const action = opening.concat(advance(state, strike.startFrame - actor.stateFrame));
       const contact = echoActor(actor, strike)!;
       expect((start.x - contact.x) * side).toBeGreaterThan(0);
       expect(action.filter((event) => event.sfx?.endsWith('Hit')).map((event) => event.sfx)).toEqual(['spiralHit', 'echoHit']);
@@ -330,6 +331,101 @@ describe('BVN 6-button fighting engine', () => {
       expect(state.projectiles).toHaveLength(0);
       resetForNextRound(state);
       expect(echoActor(state.fighters[0], strike)).toBeNull();
+    }
+  });
+
+  it.each([ZHEFENG_CONFIG, ZHIYUAN_CONFIG])('$name lets a buffered attack follow each light hit and gives the finisher a longer stop', (config) => {
+    const keyboard = new EventTarget();
+    vi.stubGlobal('window', keyboard);
+    const input = new InputManager('classic');
+    input.attach();
+    try {
+      for (const burst of [0, BURST_FRAMES]) {
+        const state = makeFightingState(config);
+        const [actor, target] = state.fighters;
+        actor.burstFrames = burst;
+        target.x = actor.x + 34;
+        const stops: number[] = [];
+        let press = true;
+        for (let i = 0; i < 100 && stops.length < 5; i++) {
+          keyboard.dispatchEvent(Object.assign(new Event(press ? 'keydown' : 'keyup'), { code: 'KeyJ' }));
+          const hp = target.hp;
+          const events = stepMatch(state, [input.pollSlot(0, state.hitstopFrames > 0), createEmptyInput()],
+            (slot, key) => input.consumeBuffer(slot, key));
+          press = target.hp < hp;
+          if (press) stops.push(state.hitstopFrames);
+          if (stops.length === 5) {
+            expect(events.some((e) => e.sfx === (config === ZHEFENG_CONFIG ? 'bladeFinish' : 'palmFinish'))).toBe(true);
+          }
+        }
+        expect(actor.comboCount).toBe(5);
+        expect(stops[4]).toBeGreaterThan(Math.max(...stops.slice(0, 4)));
+        expect(target.state).toBe('knockdown');
+      }
+    } finally {
+      input.detach();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('spaces two cuts before a heavier third moon at close and mid range without increasing total damage', () => {
+    for (const gap of [51, 231]) {
+      const state = makeFightingState(ZHEFENG_CONFIG, ZHIYUAN_CONFIG);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + gap;
+      const contacts: number[] = [];
+      const damage: number[] = [];
+      for (let i = 0; i < 200; i++) {
+        const hp = target.hp;
+        const events = advance(state, 1, { superPressed: i === 0 });
+        if (hp === target.hp) continue;
+        contacts.push(i);
+        damage.push(hp - target.hp);
+        expect(events.some((e) => e.sfx === (contacts.length === 3 ? 'moonBreak' : 'moonHit'))).toBe(true);
+        expect(target.state).toBe(contacts.length === 3 ? 'knockdown' : 'hurt');
+      }
+      expect(actor.comboCount).toBe(3);
+      expect(target.config.maxHp - target.hp).toBe(138);
+      expect(damage[2]).toBeGreaterThan(damage[0] + damage[1]);
+      expect(contacts[1] - contacts[0]).toBeGreaterThanOrEqual(42);
+      expect(contacts[1] - contacts[0]).toBeLessThanOrEqual(47);
+      expect(contacts[2] - contacts[1]).toBeGreaterThanOrEqual(60);
+      expect(contacts[2] - contacts[1]).toBeLessThanOrEqual(69);
+      expect(actor.energy).toBe(0);
+    }
+  });
+
+  it('stops the remaining sword releases if a substitution interrupts the wind-up', () => {
+    const state = makeFightingState(ZHEFENG_CONFIG, ZHIYUAN_CONFIG);
+    const [actor, target] = state.fighters;
+    target.x = actor.x + 65;
+    advance(state, 1, { superPressed: true });
+    for (let i = 0; i < 80 && (!actor.moveConnected || state.hitstopFrames); i++) advance(state, 1);
+    const hp = target.hp;
+    advance(state, target.config.dashFrames, {}, { dashPressed: true });
+    expect(target.x).toBeLessThan(actor.x);
+    const events = advance(state, 130, {}, { right: true, specialPressed: true });
+    expect(actor.hp).toBeLessThan(actor.config.maxHp);
+    expect(target.hp).toBe(hp);
+    expect(events.some((e) => e.sfx === 'bladeWave' || e.sfx === 'moonBreak')).toBe(false);
+  });
+
+  it('keeps the orb live across running steps, with a shorter reach for the follow-up kick', () => {
+    for (const [gap, hits] of [[130, 2], [168, 1], [195, 0]]) {
+      const state = makeFightingState(ZHIYUAN_CONFIG, ZHEFENG_CONFIG);
+      const [actor, target] = state.fighters;
+      const origin = actor.x;
+      target.x = origin + gap;
+      const events = advance(state, 4, { specialPressed: true, right: true });
+      expect(actor.x).toBe(origin);
+      expect(events.map((e) => e.sfx)).toEqual(['spiralCharge']);
+      const end = actor.currentMove!.hitboxes[0].endFrame;
+      for (let i = 0; i < 25 && actor.stateFrame < end; i++) events.push(...advance(state, 1));
+      expect(actor.x - origin).toBeCloseTo(gap === 130 ? 104 : 112);
+      expect(events.filter((e) => e.sfx === 'spiralHit')).toHaveLength(hits ? 1 : 0);
+      expect(state.projectiles).toHaveLength(0);
+      advance(state, 35);
+      expect(actor.comboCount).toBe(hits);
     }
   });
 
@@ -372,11 +468,110 @@ describe('BVN 6-button fighting engine', () => {
     const center = move.track!.find(([frame]) => frame === release)![1].chakra!.center;
     expect(state.projectiles).toHaveLength(1);
     expect(state.projectiles[0]).toMatchObject({ kind, x: actor.x + center[0], y: actor.y + center[1] });
-    const events = advance(state, 20);
-    expect(events.filter((e) => e.sfx === 'vortexHit')).toHaveLength(1);
+    const events = advance(state, 16);
+    expect(target.state).toBe('hurt');
+    expect(state.projectiles[0].holding).toBe(true);
+    const x = state.projectiles[0].x;
+    for (let i = 0; i < 50 && state.projectiles.length; i++) {
+      expect(state.projectiles[0].x).toBe(x);
+      events.push(...advance(state, 1));
+    }
+    expect(events.filter((e) => e.sfx === 'windCut')).toHaveLength(2);
+    const finish = down ? 'beastBreak' : burst ? 'lavaBreak' : 'vortexHit';
+    expect(events.filter((e) => e.sfx === finish)).toHaveLength(1);
     expect(target.state).toBe('knockdown');
+    expect(actor.comboCount).toBe(3);
+    expect(target.config.maxHp - target.hp).toBe(down ? 160 : burst ? 131 : 133);
+    expect(state.projectiles).toHaveLength(0);
     expect(actor.energy).toBe(0);
     expect(state.assists).toHaveLength(0);
+  });
+
+  it('lets a last-moment cross hit resolve after form expiry without confirming a new attack', () => {
+    const state = makeFightingState(ZHEFENG_CONFIG, ZHEFENG_CONFIG);
+    const [target, actor] = state.fighters;
+    actor.x = 846;
+    target.x = 66;
+    actor.burstFrames = 2;
+    const events = advance(state, 1, {}, { superPressed: true });
+    for (let i = 0; i < 115 && !state.projectiles[0]?.holding; i++) events.push(...advance(state, 1));
+    expect(events.filter((e) => e.sfx === 'crossLock')).toHaveLength(1);
+    expect(actor.currentMove).toBeNull();
+    const cross = state.projectiles[0];
+    expect(cross).toMatchObject({ facing: -1, burstActive: true, holding: true, ownerSlot: 1 });
+    const { life, hitCooldown } = cross;
+    const spark = state.vfx.find((v) => v.kind === 'edgeSpark')!;
+    const stop = state.hitstopFrames;
+    expect(advance(state, stop)).toHaveLength(0);
+    expect(cross).toMatchObject({ life, hitCooldown });
+    expect(spark.frame).toBeGreaterThan(stop);
+    expect(actor.comboCount).toBe(1);
+    advance(state, hitCooldown - 3);
+    const burst = advance(state, 3, {}, { attackPressed: true });
+    expect(burst.filter((e) => e.sfx === 'crossHit')).toHaveLength(1);
+    expect(actor.moveConnected).toBe(false);
+    expect(actor.currentMove?.id).toBe('light1');
+    expect(actor.comboCount).toBe(2);
+    expect(actor.comboDamage).toBe(126);
+    expect(target.hp).toBe(target.config.maxHp - actor.comboDamage);
+    expect(target.energy).toBe(108);
+    expect(target.vx).toBeLessThan(0);
+    expect(target.state).toBe('knockdown');
+    expect(state.projectiles).toHaveLength(0);
+  });
+
+  it.each([ZHEFENG_CONFIG, ZHIYUAN_CONFIG])('$name cannot trap a guard or detonate on a substituted target', (config) => {
+    for (const block of [true, false]) {
+      const state = makeFightingState(config);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + 145;
+      actor.burstFrames = 2;
+      const events = advance(state, 1, { superPressed: true }, { down: block });
+      for (let i = 0; i < 100 && (target.hp === target.config.maxHp || state.hitstopFrames); i++) {
+        events.push(...advance(state, 1, {}, { down: block }));
+      }
+      expect(target.state).toBe(block ? 'block' : 'hurt');
+      expect(state.projectiles).toHaveLength(block ? 0 : 1);
+      const hp = target.hp;
+      events.push(...advance(state, 60, {}, { down: block, dashPressed: !block }));
+      expect(state.projectiles).toHaveLength(0);
+      expect(target.hp).toBe(hp);
+      expect(actor.comboCount).toBe(block ? 0 : 1);
+      expect(events.filter((e) => e.sfx === 'block')).toHaveLength(block ? 1 : 0);
+      expect(events.some((e) => e.sfx === 'crossHit' || e.sfx === 'lavaBreak')).toBe(false);
+    }
+  });
+
+  it('ends the wind field on separation, rescue or time up, with no delayed damage', () => {
+    for (const exit of ['separation', 'rescue', 'timeout']) {
+      const state = makeFightingState(ZHIYUAN_CONFIG);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + 60;
+      advance(state, 1, { superPressed: true });
+      for (let i = 0; i < 80 && (!state.projectiles[0]?.holding || state.hitstopFrames); i++) advance(state, 1);
+      const projectile = state.projectiles[0];
+      expect(projectile.holding).toBe(true);
+      const { x, y } = projectile;
+      if (exit === 'separation') {
+        target.x += 9;
+        advance(state, 3);
+        expect(state.projectiles[0]).toMatchObject({ x, y });
+        target.x += 50;
+      }
+      if (exit === 'timeout') state.roundTimerFrames = 1;
+      const events = advance(state, 70, {}, { assistPressed: exit === 'rescue' });
+      expect(events.some((e) => e.sfx === 'vortexHit')).toBe(false);
+      expect(state.projectiles).toHaveLength(0);
+      expect(actor.comboCount).toBe(exit === 'rescue' ? 2 : 1);
+      if (exit === 'rescue') expect(actor.hp).toBeLessThan(actor.config.maxHp);
+      if (exit === 'timeout') {
+        expect(state.phase).toBe('ko_slowmo');
+        advance(state, 220);
+        expect(state.roundNumber).toBe(2);
+        expect(state.fighters[1].hp).toBe(target.config.maxHp);
+        expect(state.vfx).toHaveLength(0);
+      }
+    }
   });
 
   it('does not throw or play an impact when a wind-up is interrupted', () => {
@@ -417,7 +612,7 @@ describe('BVN 6-button fighting engine', () => {
       target.x = actor.x + (left ? -34 : 34);
       advance(state, 9, { attackPressed: true });
       advance(state, 10, { attackPressed: true });
-      const events = advance(state, 22, { specialPressed: true, left, right: !left });
+      const events = advance(state, 31, { specialPressed: true, left, right: !left });
       expect(events.filter((event) => event.sfx === 'echoHit')).toHaveLength(1);
       advance(state, 12, { attackPressed: true, up: true });
       expect(actor.comboCount).toBe(5);
