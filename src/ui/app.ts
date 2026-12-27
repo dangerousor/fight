@@ -196,7 +196,10 @@ export class FightGameApp {
   }
 
   private updateToolbarAndKeybar(): void {
-    if (this.paused) this.input.clearAll();
+    if (this.paused) {
+      this.input.clearAll();
+      this.sound.stopAll();
+    }
     const layoutMeta = CONTROL_LAYOUTS[this.input.getLayout()];
     this.layoutToggleBtn.textContent =
       layoutMeta.id === 'classic' ? '键位: 经典小键盘 6 键' : '键位: 笔记本双人 6 键';
@@ -225,6 +228,7 @@ export class FightGameApp {
   }
 
   private goToTitle(): void {
+    this.sound.stopAll();
     this.screen = 'title';
     this.match = null;
     this.paused = false;
@@ -244,7 +248,7 @@ export class FightGameApp {
       <div class="title-hero">
         <div class="title-sub">16-BIT PIXEL ANIME FIGHTER ENGINE</div>
         <h1 class="title-logo">星炎乱斗</h1>
-        <p class="title-tagline">五段连打 · 换边追击 · 气弹派生 · 双超必杀</p>
+        <p class="title-tagline">五段连打 · 换边追击 · 方向派生 · 双超必杀</p>
       </div>
 
       <div class="mode-grid">
@@ -415,6 +419,10 @@ export class FightGameApp {
       pctx.scale(RENDER_SCALE, RENDER_SCALE);
       pctx.translate(SPRITE_CENTER_X, SPRITE_FOOT_Y);
       if (slotStr === '1') pctx.scale(-1, 1);
+      if (fighter.theme === 'blade') {
+        pctx.translate(-4, 0);
+        pctx.scale(0.8, 0.8);
+      }
       drawFighterSprite(pctx, frame);
     });
 
@@ -471,6 +479,7 @@ export class FightGameApp {
   }
 
   private startBattle(): void {
+    this.sound.stopAll();
     this.screen = 'battle';
     this.paused = false;
     this.showMoveList = false;
@@ -571,7 +580,7 @@ export class FightGameApp {
           <div class="combo-routes">
             <strong>换边</strong><span>${chain} › 前+${k.attack} › 后+${k.attack} › ${k.attack} × 3</span>
             <strong>空连</strong><span>${chain} › ${k.up}+${k.attack} › ${k.jump} 追击 › ${k.attack} × 2 › ${k.down}+${k.attack}</span>
-            <strong>追波</strong><span>${k.special} › 前+${k.special} › ${k.up}+${k.attack} › ${k.jump} 追击</span>
+            <strong>追击</strong><span>${k.special} › 前+${k.special} › ${k.up}+${k.attack} › ${k.jump} 追击</span>
             <strong>一格</strong><span>${chain} › 前+${k.special} › ${k.superBtn}</span>
             <strong>接力</strong><span>${chain}+${k.assist} › 援护命中 › 前+${k.special}</span>
           </div>
@@ -601,7 +610,7 @@ export class FightGameApp {
 
         <div class="move-basics">
           <strong>＋ 同时按，› 依次按。</strong>前是朝向对手，换边后反过来。${layout === 'classic' ? 'N1 至 N6 指小键盘。' : ''}<br>
-          普攻前四段命中后可插入前攻、后攻各一次，松开方向继续普攻。发波先单按技能，松开后马上按方向＋技能补招。下接前不必搓斜向。<br>
+          普攻前四段命中后可插入前攻、后攻各一次，松开方向继续普攻。先单按技能，松开后马上按方向＋技能补招。下接前不必搓斜向。<br>
           上方援护独立三格：主动叫人扣两格，受击或格挡硬直中解围扣三格；使用后停回两秒。耐力 ≥ 55 可瞬步替身。F1 显示判定框。<br>
           <strong>地面满三格时，攻击＋跳跃爆气。</strong>觉醒后整套换招，所有必杀每次一格，可重复使用，不改变觉醒剩余时间。
         </div>
@@ -650,7 +659,9 @@ export class FightGameApp {
   private handleCombatEvents(events: CombatEvent[]): void {
     for (const ev of events) {
       if (ev.type === 'sfx' && ev.sfx) {
-        this.sound.play(ev.sfx);
+        this.sound.play(ev.sfx, ev.pan, ev.slot);
+      } else if (ev.type === 'cancelCharge' && ev.slot !== undefined) {
+        this.sound.cancelCharge(ev.slot);
       }
     }
   }

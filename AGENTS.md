@@ -13,15 +13,22 @@
 | 实际对战 | `src/engine/types.ts` 定义单位和数据。`combat.ts` 的 `stepMatch` 每秒 60 个逻辑帧，处理输入、状态、碰撞、援护、飞行物和胜负。不要在绘制里改对战状态。 |
 | 觉醒与气量 | `src/engine/forms.ts` 的 `fighterForm`、`nextMove` 决定接下来能用的招式，`requiredEnergy` 决定门槛。不要按方向键或 `ultimate` 一律要求三格。 |
 | 主战与援护 | `src/content/fighters/index.ts` 和 `src/content/assists/index.ts` 是两个名册。主战前两项决定默认 1P、2P。运行时状态属于 `FighterRuntime`，不能改共享配置。 |
-| 动作和画面 | `src/content/pixelPainter.ts` 绘制姿态，`equipment.ts` 绘制装备，`src/engine/spriteSheet.ts` 按需缓存，`renderer.ts` 组合画面。`src/engine/finishers.ts`、`src/content/finisherArt.ts` 共享终结技时序；特殊轨迹、F1 和碰撞必须使用同一套坐标。 |
+| 动作和画面 | `src/engine/spriteSheet.ts` 按需缓存。折锋和纸鸢使用 `src/content/duelArt.ts` 与独立动作表；其余五人沿用 `pixelPainter.ts`、`equipment.ts`。`renderer.ts` 组合画面。`src/engine/finishers.ts`、`src/content/finisherArt.ts` 共享终结技时序；特殊轨迹、F1 和碰撞必须使用同一套坐标。 |
+| 音效 | `combat.ts` 在动作或碰撞发生时发事件，`ui/app.ts` 交给 `sound.ts` 用 Web Audio 合成。不要在渲染、击停或动画循环里重复播音。 |
 
 ## 新增主战：以折锋为例
 
 1. 读 [zhefeng.ts](src/content/fighters/zhefeng.ts) 和 [kit.ts](src/content/fighters/kit.ts)。用 `fighter` 装配属性、三套配色、`form('normal', …)`、`form('awakened', …)` 与爆气说明。炎武、星铠保留手写的常态表，不必照抄。用唯一 `id` 注册到 [FIGHTER_ROSTER](src/content/fighters/index.ts)，不要用未知 ID 的回退结果判断是否注册成功。
 2. 每种形态都要有完整的 `FighterForm`。`form` 根据普攻参数、[links.ts](src/content/fighters/links.ts) 的连段分支和十项专属技生成招式及出招说明。`burst` 只在常态表中，是启动动作，不是觉醒后可以重复按的招式。
-3. 命中框的 `id` 在同一招内不能重复；`hit` 默认按起始帧命名。普通招式按首个命中框切动作帧。中立技能要有飞行物，排队的方向派生会等初始弹组全部发出。`sourceMove` 区分不同次出招，`null` 表示援护，别让旧弹命中替新招解锁连段。
-4. 有新轮廓时扩展 `FighterTheme`、装备和 `src/content/stages/martialArena.ts` 的舞台用色。新飞行物要有相应绘制。复杂必杀检查 `superFrame`、特写和实际命中帧。给有距离限制的必杀设置 `aiRange`。
+3. 命中框的 `id` 在同一招内不能重复；`hit` 默认按起始帧命名。单按技能后的方向派生用 `forms.ts` 的 `followFrame`，玩家和电脑共用。弹组默认等全部发完；没有弹体时显式给出派生帧，四个方向可用 `routes` 各自定义。`sourceMove` 区分不同次出招，`null` 表示援护，别让旧弹命中替新招解锁连段。
+4. 有新轮廓时扩展 `FighterTheme`、造型和 `src/content/stages/martialArena.ts` 的舞台用色。新飞行物要有相应绘制。复杂必杀检查 `track` 或 `superFrame`、特写和实际命中帧。给有距离限制的必杀设置 `aiRange`。
 5. 在 [combat.test.ts](src/engine/__tests__/combat.test.ts) 用输入推进实际对局；名册驱动的测试自动覆盖新人。浏览器里检查双方换边、同角色异色、援护、暂停重选和出招表。同步手册与形态对照图。
+
+## 调整折锋、纸鸢的动作
+
+- [bladeFrames.ts](src/content/fighters/bladeFrames.ts) 和 [kiteFrames.ts](src/content/fighters/kiteFrames.ts) 按形态、招式 ID 写 `[起始帧, 姿势, 可选的发力部位]`，从第 1 帧开始，保持到下一张。坐标以脚下为原点，向右为正，向上为负。`FighterInk` 在三倍像素网格绘制，不改战场单位。画面、残影和特写都要带上当次 `MoveDef`，不能只传通用动画名。
+- [choreography.ts](src/content/fighters/choreography.ts) 在装配时校验接触帧。刀刃、手掌、脚的位置生成实际命中框；有效期不会超过该姿势。调整落点要改姿势，不要只改 `hit` 的初始距离。发射刀气也要标记对应刀刃。起手音属于动作，命中、格挡、破防声由碰撞结果决定。
+- 分身是招式内的独立动作，不进飞行物或援护列表。`echoRange` 限制起手锁定的最远位置；[poses.ts](src/engine/poses.ts) 的 `echoActor` 从该位置和当前招式帧计算分身的步法与朝向。取消招式即取消后续补击。试一次挥空、一次受击打断、一次贴墙换边，确认没有追踪或残留判定。
 
 ## 容易漏掉的边界
 

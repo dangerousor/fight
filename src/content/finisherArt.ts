@@ -1,7 +1,8 @@
 import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE, METEOR_FINISH, METEOR_START, THROW_IMPACT, skyCore, spiralPose } from '../engine/finishers';
 import { getHitboxWorldRect } from '../engine/combat';
 import { fighterPalette } from '../engine/forms';
-import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, type FighterRuntime, type ProjectileEntity, type SuperCutInState } from '../engine/types';
+import { contactLine, poseIndex } from '../engine/poses';
+import { GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, type FighterRuntime, type PoseTrack, type ProjectileEntity, type SuperCutInState } from '../engine/types';
 import { drawFighterSprite } from './pixelPainter';
 
 type Ink = CanvasRenderingContext2D;
@@ -104,6 +105,17 @@ export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntim
   if (!f.moveAwakened && (f.config.theme === 'flame' || f.config.theme === 'star')) {
     drawEye(c, f);
     glint(c, 156, 62, 4 + 9 * Math.sin(t * Math.PI), '#fff');
+  } else if (f.currentMove?.track) {
+    const blade = f.config.theme === 'blade';
+    polygon(c, p.outfitShadow, 0, 0, 193, 0, 134, 120, 0, 120);
+    for (let i = 0; i < 6; i++) {
+      const x = i * 35 + t * 20;
+      if (blade) polygon(c, trim, x - 94, 126, x + 19, -10, x + 6, 17);
+      else polygon(c, p.accent, x - 25, 45, x, 12, x - 8, 45, x, 67);
+    }
+    c.translate(blade ? 92 : 102, 187);
+    c.scale(3.45, 3.45);
+    drawFighterSprite(c, portrait);
   } else {
     ellipse(c, p.outfitShadow, 91, 70, 87, 87);
     ellipse(c, trim, 91, 70, 79, 79, 0, 2);
@@ -263,12 +275,13 @@ export function drawWeaponShot(c: Ink, p: ProjectileEntity, frame: number): void
     ellipse(c, light, 0, 0, 8, 6, 0, 1);
     glint(c, 8, 0, 4);
     glint(c, -8, 0, 3);
-  } else if (p.kind === 'bird') {
-    const wing = 5 + 3 * Math.sin(frame * 0.48);
-    polygon(c, color, -10, 4, -3, -2, 5, 0, 10, -3, 7, 4, 0, 3);
-    polygon(c, light, -10, -wing, 5, 1, 0, 3);
-    polygon(c, color, -7, 8, 0, 1, 6, 2);
-    polygon(c, light, 4, 0, 11, -3, 6, 2);
+  } else if (p.kind === 'bladeWave') {
+    c.rotate(Math.atan2(p.vy, Math.abs(p.vx)));
+    polygon(c, '#331732', -10,-8, 3,-5, 10,0, 6,4, -7,8, 1,1);
+    polygon(c, color, -12,-8, 4,-5, 10,0, 5,4, -9,8, 2,1);
+    polygon(c, light, -10,-8, 5,-4, 9,0, 4,4, -7,8, 3,3, 6,0, 3,-3);
+    polygon(c, color, -12,0, 6,-1, 2,0.6);
+    glint(c, 8, 0, 2 + Math.sin(frame * 0.3));
   } else if (p.kind === 'shard') {
     polygon(c, color, -12, 0, 2, -7, 11, 0, 2, 7);
     polygon(c, light, -9, 0, 2, -5, 9, 0, 2, 2);
@@ -293,6 +306,43 @@ export function drawWeaponShot(c: Ink, p: ProjectileEntity, frame: number): void
   }
 }
 
+export function drawTrace(c: Ink, track: PoseTrack, frame: number, color: string, still: boolean): void {
+  const index = poseIndex(track, frame);
+  const [start, pose, part] = track[index];
+  const age = frame - start;
+  if (!part || index === 0 || age > 3) return;
+  const [a, b] = contactLine(pose, part);
+  c.save();
+  c.globalAlpha = (still ? 0.5 : 0.9) * (1 - age * 0.22);
+  if (part === 'edge' || part === 'shortEdge') {
+    const [from, tip] = contactLine(track[index - 1][1], part);
+    const angle = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
+    const delta = Math.atan2(b[1] - a[1], b[0] - a[0]) - angle;
+    const sweep = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const length = Math.hypot(b[1] - a[1], b[0] - a[0]);
+    const steel = part === 'shortEdge' ? '#8fe8f3' : color;
+    // Interpolate both the grip and the angle: the tip does not orbit the torso.
+    for (const [rim, width, ink] of [[1, 0.39, steel], [0.94, 0.055, '#fffbe2'], [0.72, 0.035, '#fff']] as const) {
+      const path: number[] = [];
+      for (let i = 0; i <= 24; i++) {
+        const t = (i <= 12 ? i : 24 - i) / 12;
+        const r = length * (rim - (i > 12 ? width * t : 0));
+        path.push(from[0] + (a[0] - from[0]) * t + r * Math.cos(angle + sweep * t),
+          from[1] + (a[1] - from[1]) * t + r * Math.sin(angle + sweep * t));
+      }
+      polygon(c, ink, ...path);
+    }
+  } else {
+    c.translate(b[0], b[1]);
+    c.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
+    const reach = part === 'frontFoot' ? 27 : 18;
+    polygon(c, color, -reach, -7, 1, -3, 3, 0, -6, -1);
+    polygon(c, '#fffce3', -reach + 6, -5, 0, -3, 2, -1);
+    polygon(c, color, -reach, 5, -2, 1, 1, 3);
+  }
+  c.restore();
+}
+
 function drawStrike(c: Ink, f: FighterRuntime): void {
   const move = f.currentMove;
   if (!move || move.id === 'burst') return;
@@ -313,7 +363,7 @@ function drawStrike(c: Ink, f: FighterRuntime): void {
       ellipse(c, color, 0, 0, r, v, 0, 2);
       ellipse(c, p.auraSecondary, 0, 0, r * 0.8, v * 0.72, 0, 1);
       glint(c, hit.knockbackX < 0 ? -r : r, 0, 6);
-    } else if (theme === 'kite' || theme === 'prism') {
+    } else if (theme === 'prism') {
       polygon(c, color, -r, 0, r / 2, -v, r, 0, r / 2, v);
       polygon(c, p.auraSecondary, -r, 0, r / 3, -v / 2, r, 0, r / 3, 1);
     } else {
@@ -332,7 +382,39 @@ function drawStrike(c: Ink, f: FighterRuntime): void {
   }
 }
 
+function drawSplit(c: Ink, track: PoseTrack, frame: number, color: string, still: boolean): void {
+  if (frame < 4 || frame >= 24) return;
+  const t = (frame - 4) / 20;
+  const pose = track[poseIndex(track, frame)][1];
+  const spread = still ? 1 : 1 - (1 - t) ** 4;
+  c.globalAlpha = 1 - t;
+  if (pose.edge && pose.shortEdge) {
+    for (const [x, y] of [pose.edge, pose.shortEdge]) glint(c, x, y, 10 * (1 - t));
+    for (const dir of [-1, 1]) {
+      const x = dir * (20 + 39 * spread);
+      polygon(c, color, 0, -22, x, -68, x * 0.52, -35, -x, -7);
+      polygon(c, '#fff5cd', -x, -7, x, -68, x * 0.34, -44);
+    }
+  } else {
+    for (let i = 0; i < 18; i++) {
+      const x = (i % 2 ? -1 : 1) * (16 + 42 * spread) * (0.6 + (i % 4) * 0.14);
+      const y = -6 - (i * 13) % 44 - spread * 15;
+      polygon(c, i % 3 ? color : '#fff1ca', x - 3, y, x + 2, y - 4, x + 4, y, x - 1, y + 2);
+    }
+  }
+}
+
 export function drawFinisher(c: Ink, f: FighterRuntime, opponent: FighterRuntime, still: boolean): void {
+  if (f.currentMove?.track) {
+    c.save();
+    c.translate(f.x, f.y);
+    c.scale(f.facing, 1);
+    const p = fighterPalette(f.config, f.useAltPalette, f.moveAwakened);
+    if (f.currentMove.id === 'burst') drawSplit(c, f.currentMove.track, f.stateFrame, p.auraPrimary, still);
+    else drawTrace(c, f.currentMove.track, f.stateFrame, p.auraPrimary, still);
+    c.restore();
+    return;
+  }
   const kind = f.currentMove?.ultimate;
   if (!kind || kind === 'technique') {
     if (f.moveAwakened || (f.config.theme !== 'flame' && f.config.theme !== 'star')) drawStrike(c, f);

@@ -1,5 +1,5 @@
 import { assistCost } from './combat';
-import { fighterForm, requiredEnergy } from './forms';
+import { fighterForm, followFrame, requiredEnergy } from './forms';
 import { createEmptyInput } from './input';
 import {
   MAX_ENERGY,
@@ -81,9 +81,10 @@ export class AiController {
     const dirToOpp = dx >= 0 ? 1 : -1;
     const forward = dirToOpp > 0 ? 'right' : 'left';
     const back = dirToOpp > 0 ? 'left' : 'right';
-    const { super1, superUp, superDown } = fighterForm(me.config, me.burstFrames > 0).moves;
+    const { super1, superUp, superDown, specialNeutral } = fighterForm(me.config, me.burstFrames > 0).moves;
+    const canReachWithSkill = !me.grounded || absDx <= (specialNeutral.echoRange ?? Infinity);
     const canUse = (move: MoveDef) =>
-      me.energy >= requiredEnergy(move) && absDx <= (move.aiRange ?? 230) && (!move.groundOnly || me.grounded);
+      me.energy >= requiredEnergy(move) && absDx <= (move.aiRange ?? move.echoRange ?? 230) && (!move.groundOnly || me.grounded);
     // Bank early meter for a transformation or a full super; spend freely in danger or when awakened.
     const spendSingle = canUse(super1) &&
       (me.burstFrames > 0 || me.hp <= me.config.maxHp / 2 || opp.hp <= opp.config.maxHp / 4);
@@ -114,7 +115,7 @@ export class AiController {
     if (me.state === 'attack' && me.currentMove) {
       const m = me.currentMove;
       if (m.superFreezeFrames) return snap;
-      if (m.id === 'specialNeutral' && me.stateFrame === m.projectiles?.[0].frame &&
+      if (me.stateFrame === followFrame(m) &&
           this.rand() < prof.comboCancelChance) {
         if (!opp.grounded) snap.up = true;
         else if (absDx < 55) snap[back] = true;
@@ -307,7 +308,7 @@ export class AiController {
         snap.specialPressed = true;
         return snap;
       }
-      if (r < 0.68) {
+      if (r < 0.68 && canReachWithSkill) {
         snap.special = true;
         snap.specialPressed = true;
         return snap;
@@ -320,7 +321,7 @@ export class AiController {
 
     // 8) Long range: zone with projectile or dash in
     const r = this.rand();
-    if (r < 0.36) {
+    if (r < 0.36 && canReachWithSkill) {
       snap.special = true;
       snap.specialPressed = true;
       return snap;

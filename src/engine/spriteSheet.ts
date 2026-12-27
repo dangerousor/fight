@@ -3,8 +3,10 @@ import {
   renderFighterFrameCanvas,
   type AssistVisualStyle,
 } from '../content/pixelPainter';
-import type { AssistConfig, FighterAnimKey, FighterConfig, MoveDef } from './types';
+import { renderPose } from '../content/duelArt';
+import type { AssistConfig, FighterAnimKey, FighterConfig, FighterPose, MoveDef, Stances } from './types';
 import { fighterForm, fighterPalette } from './forms';
+import { poseIndex } from './poses';
 import { BLINK_FRAME, CORE_RELEASE, GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from './finishers';
 
 export interface SpriteAnimation {
@@ -86,6 +88,7 @@ function superFrame(move: MoveDef, frame: number, count: number): number {
  */
 export class SpriteBank {
   private fighterCache = new Map<string, FighterSpriteSet>();
+  private poseCache = new WeakMap<FighterPose, Map<string, HTMLCanvasElement>>();
   private assistCache = new Map<string, { idle: HTMLCanvasElement; action: HTMLCanvasElement }>();
   private externalImages = new Map<string, HTMLImageElement>();
 
@@ -103,7 +106,7 @@ export class SpriteBank {
     };
   }
 
-  getFighterSet(config: FighterConfig, useAltPalette: boolean, isBurst: boolean): FighterSpriteSet {
+  private getFighterSet(config: FighterConfig, useAltPalette: boolean, isBurst: boolean): FighterSpriteSet {
     const key = `${config.id}:${useAltPalette ? 'alt' : 'base'}:${isBurst ? 'burst' : 'norm'}`;
     const existing = this.fighterCache.get(key);
     if (existing) return existing;
@@ -129,16 +132,50 @@ export class SpriteBank {
     return set;
   }
 
+  getPoseFrame(config: FighterConfig, pose: FighterPose, alternate: boolean, awake: boolean, echo = false): HTMLCanvasElement {
+    const key = `${config.id}:${alternate}:${awake}:${echo}`;
+    let variants = this.poseCache.get(pose);
+    if (!variants) {
+      variants = new Map();
+      this.poseCache.set(pose, variants);
+    }
+    const cached = variants.get(key);
+    if (cached) return cached;
+    const p = fighterPalette(config, alternate, awake);
+    const sprite = renderPose(pose, echo ? {
+      ...p, hair: p.outfitShadow, hairHighlight: p.outfitPrimary, skin: '#fffcda',
+      skinShadow: p.accent, outfitSecondary: p.outfitShadow, boot: p.outfitShadow,
+      outfitPrimary: p.auraSecondary, outline: alternate ? '#ffb8ee' : '#a2fff0',
+    } : p, awake);
+    variants.set(key, sprite);
+    return sprite;
+  }
+
   getFighterFrame(
     config: FighterConfig,
     anim: FighterAnimKey,
     stateFrame: number,
     useAltPalette: boolean,
-    isBurst: boolean
+    isBurst: boolean,
+    move?: MoveDef | null
   ): HTMLCanvasElement {
+    const form = fighterForm(config, isBurst);
+    if (form.stances) {
+      if (move) {
+        if (!move.track) throw new Error(`${config.name}: missing action ${move.id}`);
+        const pose = move.track[poseIndex(move.track, stateFrame)][1];
+        return this.getPoseFrame(config, pose, useAltPalette, isBurst && (move.id !== 'burst' || stateFrame >= 4));
+      }
+      if (!(anim in form.stances)) throw new Error(`${config.name}: missing stance ${anim}`);
+      const frames = form.stances[anim as keyof Stances];
+      const { ticks, loop } = ANIM_SPECS[anim];
+      const index = Math.floor(stateFrame / ticks);
+      const pose = frames[loop ? index % frames.length : Math.min(index, frames.length - 1)];
+      return this.getPoseFrame(config, pose, useAltPalette, isBurst);
+    }
     const set = this.getFighterSet(config, useAltPalette, isBurst);
-    const clip = set[anim] ?? set.idle;
-    const moves = fighterForm(config, isBurst).moves;
+    const clip = set[anim];
+    const moves = form.moves;
     if (anim === 'superUp' || anim === 'superDown') return clip.frames[superFrame(moves[anim], stateFrame, clip.frames.length)];
     if (anim === 'light1' || anim === 'light2' || anim === 'light3' || anim === 'light4' || anim === 'light5' ||
         anim === 'upAttack' || anim === 'downAttack' || anim === 'airAttack' || anim === 'airFollow' || anim === 'airSpike') {

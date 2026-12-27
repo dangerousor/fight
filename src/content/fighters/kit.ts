@@ -1,7 +1,7 @@
 import {
   BURST_FRAMES, ENERGY_PER_BAR, MAX_ENERGY, type FighterAnimKey, type FighterConfig,
   type FighterForm, type FighterPalette, type HitboxSpec, type MoveDef, type ProjectileKind,
-  type ProjectileSpawnSpec, type VelocityEvent,
+  type ProjectileSpawnSpec, type VelocityEvent, type WaveFollow,
 } from '../../engine/types';
 import { comboLinks } from './links';
 
@@ -47,7 +47,7 @@ export function skill(displayName: string, tip: string, totalFrames: number, act
   return { displayName, tip, totalFrames, action };
 }
 
-interface Chain {
+type Chain = {
   name: string;
   tip: string;
   lights: [string, string, string, string, string];
@@ -55,16 +55,27 @@ interface Chain {
   stride: number;
   startup: number;
   power: number;
-  projectile: ProjectileKind;
   color: string;
-  speed: number;
-}
+} & ({ projectile: ProjectileKind; speed: number } | { routes: Record<WaveFollow, Technique> });
 
 export function form(kind: 'normal' | 'awakened', chain: Chain, techniques: Record<TechniqueId, Technique>): FighterForm {
   const { name, lights, reach, stride, startup, power, color } = chain;
+  const routes = 'routes' in chain ? chain.routes : undefined;
+  function branch(id: WaveFollow, animation: FighterAnimKey, move: Technique): MoveDef {
+    return {
+      id, animation, displayName: move.displayName, totalFrames: move.totalFrames,
+      groundOnly: true, showSkillBanner: true, energyCost: 0, hitboxes: [], ...move.action,
+    };
+  }
   const links = comboLinks({
-    color, glow: '#fff', projectile: chain.projectile, impact: 'hitSpark',
-    reach: reach - 42, stride, speed: chain.speed, fourth: power + 2, fifth: power + 32,
+    color, glow: '#fff', impact: 'hitSpark',
+    reach: reach - 42, stride, fourth: power + 2, fifth: power + 32,
+    ...('routes' in chain ? { routes: {
+      waveRise: branch('waveRise', 'waveRise', chain.routes.waveRise),
+      waveSkim: branch('waveSkim', 'waveSkim', chain.routes.waveSkim),
+      waveRush: branch('waveRush', 'advance', chain.routes.waveRush),
+      waveRetreat: branch('waveRetreat', 'retreat', chain.routes.waveRetreat),
+    } } : { projectile: chain.projectile, speed: chain.speed }),
     names: {
       light4: lights[3], light5: lights[4], drive: `${name}双击`, cross: `${name}绕背`,
       airFollow: `${name}追空`, airSpike: `${name}坠击`, waveRise: `${name}斜升`, waveSkim: `${name}扫地`,
@@ -150,7 +161,8 @@ export function form(kind: 'normal' | 'awakened', chain: Chain, techniques: Reco
       light1: chain.tip, drive: '插入两击，再接普攻', cross: '绕到对手身后继续连段',
       upAttack: '命中后跳跃追击', downAttack: '打破格挡，挑起对手',
       airAttack: '空中起手，可接技能', airFollow: '空中第二击，接下攻砸落', airSpike: '将滞空对手打落',
-      waveRise: '斜上追击，挑空', waveSkim: '贴地追击，扫倒', waveRush: '跟进，命中可接挑空', waveRetreat: '后撤时上下分射',
+      waveRise: routes?.waveRise.tip ?? '斜上追击，挑空', waveSkim: routes?.waveSkim.tip ?? '贴地追击，扫倒',
+      waveRush: routes?.waveRush.tip ?? '跟进，命中可接挑空', waveRetreat: routes?.waveRetreat.tip ?? '后撤时上下分射',
       specialNeutral: techniques.specialNeutral.tip, specialForward: techniques.specialForward.tip,
       specialBack: techniques.specialBack.tip, specialUp: techniques.specialUp.tip, specialDown: techniques.specialDown.tip,
       specialMotion: techniques.specialMotion.tip, airSpecial: techniques.airSpecial.tip, super1: techniques.super1.tip,

@@ -1,15 +1,38 @@
-import type { SfxId } from './types';
+import type { PlayerSlot, SfxId } from './types';
+
+interface Voice {
+  output: StereoPannerNode;
+  sfx: SfxId;
+  slot?: PlayerSlot;
+}
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private masterGain: GainNode | null = null;
+  private voice?: Voice;
+  private sources = new Map<AudioScheduledSourceNode, Voice>();
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) this.stopAll();
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.42, this.ctx.currentTime, 0.01);
+    }
+  }
+
+  stopAll(): void {
+    for (const source of this.sources.keys()) source.stop();
+    this.sources.clear();
+  }
+
+  cancelCharge(slot: PlayerSlot): void {
+    for (const [source, voice] of this.sources) {
+      if (voice.sfx === 'charge' && voice.slot === slot) {
+        source.stop();
+        this.sources.delete(source);
+      }
     }
   }
 
@@ -43,13 +66,84 @@ export class SoundEngine {
     return buffer;
   }
 
-  play(sfx: SfxId): void {
+  play(sfx: SfxId, pan = 0, slot?: PlayerSlot): void {
     if (this.muted) return;
     this.unlock();
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
+    const output = this.ctx.createStereoPanner();
+    output.pan.value = pan;
+    output.connect(this.masterGain);
+    this.voice = { output, sfx, slot };
 
     switch (sfx) {
+      case 'bladeSwing':
+        this.playFilteredNoise(now, 0.145, 380, 3200, 'bandpass', 0.51);
+        this.playFilteredNoise(now + 0.028, 0.11, 4600, 760, 'bandpass', 0.46);
+        this.playTone(now, 0.125, 'triangle', 149, 56, 0.18);
+        break;
+      case 'shortSwing':
+        this.playFilteredNoise(now, 0.08, 6200, 1350, 'bandpass', 0.47);
+        this.playTone(now, 0.065, 'sine', 1700, 690, 0.13);
+        break;
+      case 'bladeHit':
+        this.playFilteredNoise(now, 0.078, 8100, 900, 'bandpass', 0.92, 0.001);
+        this.playTone(now, 0.18, 'triangle', 205, 43, 0.76, 0.003);
+        this.playTone(now + 0.006, 0.19, 'sine', 1255, 1218, 0.25, 0.002);
+        this.playTone(now + 0.008, 0.115, 'sine', 3310, 3150, 0.13);
+        this.playFilteredNoise(now + 0.034, 0.15, 920, 180, 'lowpass', 0.47);
+        break;
+      case 'shortHit':
+        this.playFilteredNoise(now, 0.058, 5800, 2700, 'highpass', 0.46, 0.001);
+        this.playTone(now, 0.076, 'triangle', 490, 89, 0.46, 0.002);
+        this.playTone(now, 0.105, 'sine', 2140, 2030, 0.34, 0.002);
+        break;
+      case 'bladeWave':
+        this.playFilteredNoise(now, 0.2, 2600, 200, 'bandpass', 0.66);
+        this.playTone(now, 0.21, 'triangle', 515, 96, 0.28);
+        break;
+      case 'bladeSplit':
+        this.playTone(now, 0.26, 'triangle', 140, 41, 0.61);
+        this.playFilteredNoise(now, 0.36, 420, 5800, 'bandpass', 0.56);
+        this.playTone(now + 0.042, 0.29, 'sine', 965, 1030, 0.32, 0.002);
+        this.playTone(now + 0.11, 0.31, 'sine', 1968, 2030, 0.24, 0.002);
+        break;
+      case 'palmSwing':
+        this.playFilteredNoise(now, 0.085, 2100, 460, 'bandpass', 0.57, 0.005);
+        break;
+      case 'palmHit':
+        this.playTone(now, 0.116, 'triangle', 247, 52, 0.72, 0.002);
+        this.playFilteredNoise(now, 0.05, 2600, 700, 'lowpass', 0.78, 0.001);
+        this.playTone(now + 0.007, 0.067, 'sine', 150, 65, 0.39);
+        break;
+      case 'echoIn':
+      case 'echoOut': {
+        const enter = sfx === 'echoIn';
+        this.playFilteredNoise(now, 0.118, enter ? 650 : 4400, enter ? 5700 : 1400, 'bandpass', enter ? 0.48 : 0.24);
+        this.playFilteredNoise(now + 0.028, 0.06, 3700, 2200, 'highpass', 0.14);
+        this.playTone(now, 0.09, 'sine', enter ? 540 : 940, enter ? 1130 : 410, 0.11);
+        break;
+      }
+      case 'echoStep':
+        this.playTone(now, 0.062, 'triangle', 252, 104, 0.26, 0.003);
+        this.playFilteredNoise(now, 0.038, 3400, 1600, 'bandpass', 0.31, 0.002);
+        break;
+      case 'echoHit':
+        this.playFilteredNoise(now, 0.056, 4700, 1600, 'bandpass', 0.88, 0.001);
+        this.playTone(now, 0.096, 'triangle', 630, 123, 0.51, 0.002);
+        this.playTone(now + 0.009, 0.13, 'sine', 163, 58, 0.56, 0.002);
+        break;
+      case 'echoBurst':
+        this.playFilteredNoise(now, 0.42, 440, 4800, 'bandpass', 0.68);
+        this.playTone(now, 0.32, 'sine', 240, 58, 0.68);
+        for (let i = 0; i < 4; i++) {
+          this.playTone(now + i * 0.048, 0.16, 'triangle', 540 + i * 140, 830 + i * 155, 0.17);
+        }
+        break;
+      case 'groundImpact':
+        this.playFilteredNoise(now, 0.15, 1800, 200, 'lowpass', 0.61, 0.002);
+        this.playTone(now, 0.21, 'sine', 118, 36, 0.67, 0.004);
+        break;
       case 'swingLight':
         this.playFilteredNoise(now, 0.07, 1400, 400, 'bandpass', 0.25);
         break;
@@ -141,13 +235,31 @@ export class SoundEngine {
     }
   }
 
+  private schedule(source: AudioScheduledSourceNode, gain: GainNode, start: number, duration: number): void {
+    if (!this.voice) return;
+    // Bound the simultaneous layers, including delayed notes in a burst.
+    if (this.sources.size >= 32) {
+      const oldest = this.sources.keys().next().value;
+      if (oldest) {
+        oldest.stop();
+        this.sources.delete(oldest);
+      }
+    }
+    this.sources.set(source, this.voice);
+    source.onended = () => this.sources.delete(source);
+    gain.connect(this.voice.output);
+    source.start(start);
+    source.stop(start + duration + 0.02);
+  }
+
   private playTone(
     start: number,
     duration: number,
     type: OscillatorType,
     freqStart: number,
     freqEnd: number,
-    volume: number
+    volume: number,
+    attack = 0.015
   ): void {
     if (!this.ctx || !this.masterGain) return;
     const osc = this.ctx.createOscillator();
@@ -157,13 +269,11 @@ export class SoundEngine {
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), start + duration);
 
     gain.gain.setValueAtTime(0.001, start);
-    gain.gain.linearRampToValueAtTime(volume, start + Math.min(0.015, duration * 0.2));
+    gain.gain.linearRampToValueAtTime(volume, start + Math.min(attack, duration * 0.2));
     gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
 
     osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(start);
-    osc.stop(start + duration + 0.02);
+    this.schedule(osc, gain, start, duration);
   }
 
   private playFilteredNoise(
@@ -172,7 +282,8 @@ export class SoundEngine {
     freqStart: number,
     freqEnd: number,
     filterType: BiquadFilterType,
-    volume: number
+    volume: number,
+    attack = 0.012
   ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const src = this.ctx.createBufferSource();
@@ -186,13 +297,11 @@ export class SoundEngine {
 
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.001, start);
-    gain.gain.linearRampToValueAtTime(volume, start + 0.012);
+    gain.gain.linearRampToValueAtTime(volume, start + attack);
     gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.masterGain);
-    src.start(start);
-    src.stop(start + duration + 0.02);
+    this.schedule(src, gain, start, duration);
   }
 }

@@ -1,0 +1,148 @@
+import type { FighterPose, Joint, PoseTrack } from '../../engine/types';
+import { recoil, type Choreography } from './choreography';
+
+function along([x, y]: Joint, degrees: number, length: number): Joint {
+  const angle = degrees * Math.PI / 180;
+  return [x + Math.cos(angle) * length, y + Math.sin(angle) * length];
+}
+
+// With a single sword the second grip is always seven units down the hilt.
+function sword(hip: Joint, shoulder: Joint, frontFoot: Joint, backFoot: Joint, hand: Joint,
+  angle: number, wind: number, short?: readonly [Joint, number]): FighterPose {
+  return {
+    hip, shoulder, frontFoot, backFoot, hand, wind,
+    offHand: short?.[0] ?? along(hand, angle, -7),
+    edge: along(hand, angle, short ? 37 : 47),
+    shortEdge: short && along(short[0], short[1], 21),
+  };
+}
+
+const guard = sword([-2, -19], [0, -33], [13, -1], [-15, -1], [11, -23], -42, 1);
+const breathe = sword([-2, -18], [0, -32], [13, -1], [-15, -1], [11, -22], -39, 3);
+const settle = sword([-3, -18], [-2, -32], [13, -1], [-15, -1], [9, -21], -33, 5);
+const load = sword([-6, -16], [-8, -30], [15, -1], [-16, -1], [4, -28], -62, 0);
+const lift = sword([-5, -18], [-7, -32], [13, -3], [-16, -1], [1, -41], -101, -3);
+const cock = sword([-6, -17], [-10, -31], [10, -6], [-16, -1], [-8, -42], -148, -5);
+const stepIn = sword([0, -17], [5, -30], [17, -2], [-17, -1], [4, -44], -118, 10);
+const crest = sword([3, -18], [9, -31], [19, -1], [-19, -1], [16, -38], -66, 14);
+const chop = sword([6, -15], [14, -26], [19, -1], [-19, -1], [28, -24], -3, 16);
+const sink = sword([7, -12], [16, -22], [20, -1], [-19, -1], [24, -14], 15, 13);
+const grounded = sword([6, -12], [13, -23], [20, -1], [-18, -1], [20, -13], 14, -2);
+const drag = sword([0, -16], [5, -29], [15, -1], [-14, -1], [12, -16], 11, -4);
+const draw = sword([-5, -17], [-2, -31], [12, -1], [-16, -1], [6, -17], 15, 6);
+const parry = sword([0, -18], [1, -32], [14, -1], [-14, -1], [16, -24], -77, 2);
+const thrust = sword([4, -17], [9, -29], [18, -1], [-15, -1], [24, -30], -2, 10);
+const sweep = sword([1, -13], [8, -24], [16, -1], [-21, -1], [19, -14], 5, 12);
+const across = sword([-1, -18], [-4, -32], [16, -1], [-14, -1], [6, -32], -161, 6);
+const rise = sword([1, -19], [4, -33], [11, -3], [-15, -1], [18, -25], -42, 9);
+const finish = sword([0, -21], [-3, -35], [9, -8], [-12, -1], [10, -39], -86, 5);
+const vault = sword([0, -18], [3, -31], [12, -9], [-14, -6], [12, -20], 12, 9);
+const flying = sword([0, -17], [7, -29], [10, -7], [-16, -12], [19, -22], 16, 11);
+const plummet = sword([3, -16], [12, -26], [10, -9], [-14, -15], [21, -15], 45, 14);
+const stumble = recoil(sword([-3, -17], [-11, -27], [12, -3], [-12, -1], [4, -18], 15, -7));
+const fall = recoil(sword([-4, -16], [-8, -29], [13, -1], [-13, -1], [4, -21], -79, 1), true);
+
+export const heavyBlade: Choreography = {
+  stances: {
+    idle: [guard, breathe, settle, breathe, guard, { ...guard, wind: -1 }],
+    run: [
+      sword([0, -18], [9, -30], [17, -2], [-18, -1], [-1, -22], -164, 12),
+      sword([0, -16], [10, -28], [7, -1], [-10, -11], [-2, -21], -169, 9),
+      sword([0, -18], [8, -31], [-17, -2], [16, -1], [-3, -21], -174, 13),
+      sword([0, -17], [8, -30], [-10, -13], [6, -1], [-2, -23], -169, 11),
+    ],
+    jump: [vault, finish], fall: [vault, flying], block: [parry, { ...parry, wind: -2 }],
+    hurt: [stumble, recoil(settle)], knockdown: [stumble, fall], dash: [stepIn, crest], victory: [finish, guard, settle],
+  },
+  actions: {
+    light1: [[1, load], [3, parry], [5, thrust, 'edge'], [8, chop], [11, drag], [15, guard]],
+    light2: [[1, drag], [3, draw], [5, load], [6, sweep, 'edge'], [9, sink], [13, drag], [18, breathe]],
+    light3: [[1, grounded], [4, draw], [6, drag], [7, rise, 'edge'], [10, finish], [14, lift], [20, guard]],
+    light4: [[1, lift], [3, across], [5, thrust, 'edge'], [8, parry], [12, load], [16, guard]],
+    light5: [[1, load], [3, cock], [5, stepIn], [6, crest], [7, chop, 'edge'], [11, sink], [16, grounded], [21, drag], [26, guard]],
+    drive: [[1, load], [3, draw], [4, sweep, 'edge'], [6, drag], [8, draw], [9, rise, 'edge'], [12, finish], [16, parry], [20, guard]],
+    cross: [[1, draw], [3, across], [5, crest], [6, chop, 'edge'], [10, sink], [15, drag], [20, guard]],
+    upAttack: [[1, load], [3, draw], [4, drag], [5, rise, 'edge'], [10, finish], [16, vault], [21, flying]],
+    downAttack: [[1, parry], [4, lift], [7, crest], [9, sink, 'edge'], [13, grounded], [19, drag], [26, guard]],
+    airAttack: [[1, vault], [3, crest], [4, flying, 'edge'], [9, plummet], [14, vault]],
+    airFollow: [[1, flying], [3, plummet], [4, vault, 'edge'], [8, rise], [13, finish], [17, vault]],
+    airSpike: [[1, finish], [2, crest], [3, plummet, 'edge'], [10, flying], [15, vault]],
+    specialNeutral: [[1, settle], [3, across], [6, cock], [8, stepIn], [9, crest], [10, chop, 'edge'], [13, sweep], [18, drag], [24, guard]],
+    specialForward: [[1, load], [3, lift], [5, cock], [7, stepIn], [9, crest], [10, chop, 'edge'], [13, sink], [18, grounded], [23, drag], [28, guard]],
+    specialBack: [[1, parry], [3, grounded], [6, draw], [8, rise, 'edge'], [11, finish], [17, lift], [23, load], [27, guard]],
+    specialUp: [[1, settle], [4, grounded], [7, sweep], [9, rise, 'edge'], [13, finish], [20, lift], [27, guard]],
+    specialDown: [[1, guard], [3, lift], [6, cock], [9, stepIn], [11, chop], [12, sink, 'edge'], [16, grounded], [24, drag], [31, guard]],
+    specialMotion: [[1, parry], [5, load], [9, cock], [13, stepIn], [15, crest], [16, chop, 'edge'], [20, sink], [27, grounded], [35, draw], [40, guard]],
+    airSpecial: [[1, vault], [2, crest], [3, plummet, 'edge'], [13, flying], [19, vault]],
+    waveRise: [[1, grounded], [3, draw], [4, rise, 'edge'], [8, finish], [14, parry], [20, guard]],
+    waveSkim: [[1, load], [3, parry], [5, sweep, 'edge'], [10, sink], [18, drag], [24, guard]],
+    waveRush: [[1, draw], [3, load], [5, thrust, 'edge'], [15, chop], [19, drag], [25, guard]],
+    waveRetreat: [[1, load], [3, crest], [4, chop, 'edge'], [7, drag], [10, rise, 'edge'], [15, finish], [21, parry], [27, guard]],
+    super1: [[1, across], [5, cock], [8, stepIn], [9, crest], [10, chop, 'edge'], [14, sink], [17, draw], [20, rise, 'edge'], [24, finish], [30, parry], [37, guard]],
+    superUp: [[1, draw], [4, grounded], [6, sweep], [8, rise, 'edge'], [11, finish], [14, lift], [16, crest, 'edge'], [19, cock], [22, stepIn], [24, chop, 'edge'], [27, sink], [34, grounded], [42, drag], [48, guard]],
+    superDown: [[1, lift], [5, cock], [11, stepIn], [13, crest], [14, chop, 'edge'], [18, grounded], [22, draw], [25, sweep, 'edge'], [30, sink], [39, drag], [48, guard]],
+  },
+};
+
+const open = sword([-1, -17], [5, -30], [14, -1], [-16, -1], [13, -20], -55, 2, [[-12, -23], -143]);
+const prowl = sword([-2, -16], [5, -28], [14, -1], [-16, -1], [14, -18], -51, 5, [[-13, -21], -154]);
+const close = sword([-4, -15], [-2, -29], [13, -1], [-15, -1], [8, -21], -79, -2, [[13, -31], 26]);
+const catchStep = sword([3, -15], [11, -26], [17, -1], [-17, -1], [-2, -24], -149, 12, [[24, -26], -14]);
+const hookUp = sword([2, -18], [6, -31], [12, -5], [-15, -1], [1, -16], 14, 7, [[20, -33], -53]);
+const scissor = sword([2, -16], [9, -27], [17, -1], [-15, -1], [11, -17], -27, 10, [[17, -35], 29]);
+const coil = sword([-5, -14], [1, -26], [16, -1], [-14, -1], [4, -14], 16, -4, [[10, -21], -78]);
+const returnCut = sword([5, -16], [11, -28], [18, -1], [-19, -1], [24, -20], -20, 15, [[-5, -20], 155]);
+const high = sword([0, -20], [3, -34], [11, -5], [-13, -1], [17, -29], -52, 9, [[-8, -17], 167]);
+const split = sword([1, -21], [0, -36], [15, -1], [-14, -1], [13, -40], -69, 7, [[-12, -32], -158]);
+const press = sword([1, -17], [8, -29], [14, -1], [-15, -1], [10, -38], -119, 4, [[17, -19], 18]);
+const rake = sword([5, -12], [14, -23], [17, -1], [-20, -1], [23, -15], 17, 10, [[0, -28], -128]);
+const low = sword([2, -10], [12, -20], [18, -1], [-16, -1], [0, -26], -165, 7, [[22, -10], 17]);
+const flight = sword([0, -18], [7, -29], [12, -8], [-14, -9], [21, -24], 15, 9, [[-6, -26], -146]);
+const turn = sword([0, -17], [8, -30], [7, -7], [-14, -14], [1, -34], -128, 14, [[21, -19], 21]);
+const dive = sword([1, -17], [10, -26], [11, -8], [-12, -16], [21, -13], 38, 13, [[7, -36], -69]);
+const stagger = recoil(sword([-3, -17], [-12, -28], [10, -4], [-14, -1], [2, -15], 16, -8, [[-20, -23], -164]));
+const down = recoil(sword([-1, -17], [-6, -29], [11, -2], [-12, -1], [5, -23], -80, 0, [[-6, -19], -86]), true);
+
+export const splitBlade: Choreography = {
+  stances: {
+    idle: [open, prowl, { ...prowl, wind: 6 }, prowl, open, { ...open, wind: -2 }],
+    run: [
+      sword([1, -16], [12, -26], [17, -1], [-18, -2], [1, -16], -174, 12, [[-6, -23], -151]),
+      sword([1, -14], [12, -24], [7, -1], [-10, -11], [3, -15], 177, 9, [[-5, -21], -160]),
+      sword([0, -16], [11, -27], [-16, -2], [17, -1], [0, -18], -164, 14, [[-8, -23], -175]),
+      sword([0, -15], [11, -26], [-9, -10], [7, -1], [2, -15], -168, 11, [[-6, -22], -161]),
+    ],
+    jump: [turn, high], fall: [flight, turn], block: [close, scissor], dash: [turn, catchStep],
+    hurt: [stagger, recoil(coil)], knockdown: [stagger, down], victory: [split, scissor, open],
+  },
+  actions: {
+    light1: [[1, close], [2, scissor], [3, catchStep, 'shortEdge'], [6, hookUp], [9, scissor], [13, open]],
+    light2: [[1, hookUp], [3, coil], [4, rake, 'edge'], [7, low], [11, coil], [15, prowl]],
+    light3: [[1, low], [3, close], [4, press], [5, scissor, 'shortEdge'], [8, catchStep], [13, hookUp], [17, open]],
+    light4: [[1, scissor], [3, coil], [5, returnCut, 'edge'], [8, high], [12, split], [16, open]],
+    light5: [[1, split], [3, press], [5, scissor], [7, rake, 'edge'], [11, low], [16, coil], [21, close], [25, open]],
+    drive: [[1, coil], [3, close], [4, catchStep, 'shortEdge'], [7, scissor], [9, returnCut, 'edge'], [13, high], [18, open]],
+    cross: [[1, low], [3, turn], [4, press], [6, scissor, 'shortEdge'], [10, hookUp], [15, close], [20, prowl]],
+    upAttack: [[1, prowl], [3, low], [4, coil], [5, high, 'edge'], [10, split], [16, turn], [22, flight]],
+    downAttack: [[1, close], [4, split], [7, press], [9, rake, 'edge'], [14, low], [21, coil], [26, open]],
+    airAttack: [[1, flight], [3, press], [4, turn, 'shortEdge'], [9, dive], [14, flight]],
+    airFollow: [[1, turn], [3, dive], [4, flight, 'edge'], [9, high], [14, turn]],
+    airSpike: [[1, split], [2, press], [3, dive, 'edge'], [10, flight], [16, turn]],
+    specialNeutral: [[1, scissor], [3, close], [5, catchStep, 'shortEdge'], [8, hookUp], [10, coil], [12, returnCut, 'edge'], [16, high], [21, open]],
+    specialForward: [[1, coil], [2, close], [3, scissor], [4, catchStep, 'shortEdge'], [7, hookUp], [9, coil], [11, returnCut, 'edge'], [14, high], [17, split], [21, close], [24, open]],
+    specialBack: [[1, scissor], [3, low], [5, coil], [6, returnCut, 'edge'], [10, high], [15, close], [22, open]],
+    specialUp: [[1, close], [3, low], [4, hookUp, 'shortEdge'], [7, coil], [9, high, 'edge'], [13, split], [20, flight]],
+    specialDown: [[1, prowl], [3, close], [4, low, 'shortEdge'], [8, press], [10, rake, 'edge'], [16, coil], [22, open]],
+    specialMotion: [[1, coil], [4, scissor], [6, catchStep, 'shortEdge'], [9, turn], [11, press], [13, rake, 'edge'], [16, low], [19, returnCut, 'edge'], [24, high], [28, open]],
+    airSpecial: [[1, flight], [2, press], [3, turn, 'shortEdge'], [6, coil], [8, flight, 'edge'], [13, high], [17, turn]],
+    waveRise: [[1, low], [3, coil], [4, high, 'edge'], [9, split], [15, close], [21, open]],
+    waveSkim: [[1, scissor], [3, press], [5, rake, 'edge'], [10, low], [18, coil], [24, prowl]],
+    waveRush: [[1, close], [3, catchStep], [5, returnCut, 'edge'], [15, high], [20, split], [26, open]],
+    waveRetreat: [[1, low], [3, scissor], [4, hookUp, 'shortEdge'], [7, press], [10, rake, 'edge'], [15, coil], [22, prowl]],
+    super1: [[1, close], [4, scissor], [6, catchStep, 'shortEdge'], [10, coil], [13, returnCut, 'edge'], [17, press], [19, rake, 'edge'], [24, low], [30, open]],
+    superUp: [[1, scissor], [3, close], [5, catchStep, 'shortEdge'], [8, hookUp], [10, low], [12, coil], [14, high, 'edge'], [19, split], [25, scissor], [31, open]],
+    superDown: [[1, coil], [3, scissor], [5, catchStep, 'shortEdge'], [8, turn], [11, split], [13, press], [14, rake, 'edge'], [18, low], [25, coil], [32, prowl]],
+  },
+};
+
+export const unseal: PoseTrack = [[1, parry], [3, lift], [4, close], [7, scissor], [10, split], [19, high], [25, prowl], [31, open]];

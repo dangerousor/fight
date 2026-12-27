@@ -107,6 +107,20 @@ export type FighterTheme = 'flame' | 'star' | 'prism' | 'blade' | 'kite' | 'chim
 export type SfxId =
   | 'swingLight'
   | 'swingHeavy'
+  | 'bladeSwing'
+  | 'shortSwing'
+  | 'bladeHit'
+  | 'shortHit'
+  | 'bladeWave'
+  | 'bladeSplit'
+  | 'palmSwing'
+  | 'palmHit'
+  | 'echoIn'
+  | 'echoStep'
+  | 'echoHit'
+  | 'echoOut'
+  | 'echoBurst'
+  | 'groundImpact'
   | 'hitLight'
   | 'hitHeavy'
   | 'hitSuper'
@@ -154,6 +168,35 @@ export interface InputSnapshot {
   resetMotion?: boolean;
 }
 
+// Authored in arena units about the feet, facing right. A blade ends at
+// its tip, not at the edge of the sprite or the centre of an effect.
+export type Joint = readonly [x: number, y: number];
+export interface FighterPose {
+  hip: Joint;
+  shoulder: Joint;
+  frontFoot: Joint;
+  backFoot: Joint;
+  hand: Joint;
+  offHand: Joint;
+  edge?: Joint;
+  shortEdge?: Joint;
+  wind: number;
+  hurt?: boolean;
+  prone?: boolean;
+}
+export type StrikePart = 'edge' | 'shortEdge' | 'hand' | 'offHand' | 'frontFoot';
+export type PoseTrack = readonly (readonly [frame: number, pose: FighterPose, strike?: StrikePart])[];
+export type Stances = Record<'idle' | 'run' | 'jump' | 'fall' | 'block' | 'hurt' | 'knockdown' | 'dash' | 'victory',
+  readonly FighterPose[]>;
+
+export interface EchoStrike {
+  track: PoseTrack;
+  reverse: boolean;
+  travel: number;
+  elevation: number;
+  arc: number;
+}
+
 export interface HitboxSpec {
   id: string;
   startFrame: number;
@@ -176,10 +219,11 @@ export interface HitboxSpec {
   guardBreak?: boolean;
   sfx: SfxId;
   sparkColor?: string;
+  echo?: EchoStrike;
 }
 
 export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'windBlade' | 'shockwave' | 'groundWave'
-  | 'ring' | 'shard' | 'crescent' | 'bird' | 'pulse' | 'pole';
+  | 'ring' | 'shard' | 'crescent' | 'bladeWave' | 'pulse' | 'pole';
 
 export interface ProjectileSpawnSpec {
   frame: number;
@@ -209,10 +253,13 @@ export interface ProjectileSpawnSpec {
   anchoredToOwner?: boolean;
   returnFrame?: number;
   sfx?: SfxId;
+  impactSfx?: SfxId;
 }
 
 export type VfxKind =
   | 'hitSpark'
+  | 'edgeSpark'
+  | 'palmSpark'
   | 'blockSpark'
   | 'dashAfterimage'
   | 'dashRing'
@@ -247,6 +294,7 @@ export interface MoveDef {
   id: MoveId;
   displayName: string;
   animation: FighterAnimKey;
+  track?: PoseTrack;
   totalFrames: number;
   airOnly?: boolean;
   groundOnly?: boolean;
@@ -254,6 +302,7 @@ export interface MoveDef {
   requiresFullEnergy?: boolean;
   ultimate?: 'blinkBlast' | 'skyCore' | 'meteorRush' | 'spiralThrow' | 'technique';
   aiRange?: number;
+  echoRange?: number;
   superFreezeFrames?: number;
   superTheme?: FighterTheme;
   superBannerText?: string;
@@ -265,6 +314,7 @@ export interface MoveDef {
   cancelEnd?: number;
   nextComboMove?: MoveId;
   launcherCancelFrame?: number;
+  followFrame?: number;
   crossOnHitFrame?: number;
   velocityEvents?: VelocityEvent[];
   hitboxes: HitboxSpec[];
@@ -293,6 +343,7 @@ export interface FighterPalette {
 export interface FighterForm {
   moves: Record<Exclude<MoveId, 'burst'>, MoveDef>;
   moveListSummary: Record<Exclude<GuideMoveId, 'burst'>, string>;
+  stances?: Stances;
 }
 
 export interface FighterConfig extends FighterForm {
@@ -385,6 +436,7 @@ export interface ProjectileEntity {
   burstActive: boolean;
   returnFrame?: number;
   kind: ProjectileKind;
+  impactSfx?: SfxId;
   x: number;
   y: number;
   vx: number;
@@ -440,6 +492,7 @@ export interface VfxEntity {
   fighterSlot?: PlayerSlot;
   anim?: FighterAnimKey;
   animFrame?: number;
+  move?: MoveDef;
   useAltPalette?: boolean;
   burstActive?: boolean;
 }
@@ -467,8 +520,9 @@ export interface SuperCutInState {
 export type RoundPhase = 'intro' | 'fighting' | 'ko_slowmo' | 'round_end' | 'match_over';
 
 export interface CombatEvent {
-  type: 'sfx' | 'round_start' | 'fight' | 'ko' | 'match_end';
+  type: 'sfx' | 'cancelCharge' | 'round_start' | 'fight' | 'ko' | 'match_end';
   sfx?: SfxId;
+  pan?: number;
   slot?: PlayerSlot;
   fighterId?: string;
   roundNumber?: number;

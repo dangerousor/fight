@@ -18,6 +18,12 @@ export function requiredEnergy(move: MoveDef): number {
   return move.requiresFullEnergy ? MAX_ENERGY : move.energyCost;
 }
 
+export function followFrame(move: MoveDef): number | undefined {
+  if (move.id !== 'specialNeutral') return undefined;
+  if (move.followFrame !== undefined) return move.followFrame;
+  if (move.projectiles?.length) return Math.max(...move.projectiles.map((shot) => shot.frame));
+}
+
 export function fighterPalette(config: FighterConfig, alternate: boolean, awakened: boolean) {
   if (!awakened) return alternate ? config.paletteP2 : config.paletteP1;
   if (!alternate) return config.burstPalette;

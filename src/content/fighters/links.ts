@@ -2,18 +2,16 @@ import type { MoveDef, ProjectileKind, VfxKind, WaveFollow } from '../../engine/
 
 type Link = 'light4' | 'light5' | 'drive' | 'cross' | 'airFollow' | 'airSpike' | WaveFollow;
 
-interface LinkStyle {
+type LinkStyle = {
   color: string;
   glow: string;
-  projectile: ProjectileKind;
   impact: VfxKind;
   names: Record<Link, string>;
   reach: number;
   stride: number;
-  speed: number;
   fourth: number;
   fifth: number;
-}
+} & ({ projectile: ProjectileKind; speed: number } | { routes: Record<WaveFollow, MoveDef> });
 
 const originals: Record<'flame' | 'star', LinkStyle> = {
   flame: {
@@ -35,14 +33,9 @@ const originals: Record<'flame' | 'star', LinkStyle> = {
 };
 
 export function comboLinks(style: keyof typeof originals | LinkStyle): Record<Link, MoveDef> {
-  const { color, glow, projectile, impact, names, reach, stride, speed, fourth, fifth } =
-    typeof style === 'string' ? originals[style] : style;
-  const bolt = {
-    kind: projectile, width: 17, height: 15, lifeFrames: 58, hitsRemaining: 1, hitIntervalFrames: 6,
-    colorPrimary: color, colorSecondary: glow, sfx: 'kiBlast',
-    chipDamage: 5, hitstun: 21, blockstun: 11, hitstop: 4, knockbackX: 3,
-  } as const;
-  return {
+  const profile = typeof style === 'string' ? originals[style] : style;
+  const { color, glow, impact, names, reach, stride, fourth, fifth } = profile;
+  const melee: Record<Exclude<Link, WaveFollow>, MoveDef> = {
     light4: {
       id: 'light4', displayName: names.light4, animation: 'light4',
       groundOnly: true, totalFrames: 18, energyCost: 0, cancelStart: 7, cancelEnd: 16, nextComboMove: 'light5',
@@ -109,6 +102,16 @@ export function comboLinks(style: keyof typeof originals | LinkStyle): Record<Li
         knockdown: true, hitstop: 7, energyGainAttacker: 12, energyGainDefender: 10, sfx: 'hitHeavy',
       }],
     },
+  };
+  if ('routes' in profile) return { ...melee, ...profile.routes };
+  const { projectile, speed } = profile;
+  const bolt = {
+    kind: projectile, width: 17, height: 15, lifeFrames: 58, hitsRemaining: 1, hitIntervalFrames: 6,
+    colorPrimary: color, colorSecondary: glow, sfx: 'kiBlast',
+    chipDamage: 5, hitstun: 21, blockstun: 11, hitstop: 4, knockbackX: 3,
+  } as const;
+  return {
+    ...melee,
     waveRise: {
       id: 'waveRise', displayName: names.waveRise, animation: 'waveRise',
       groundOnly: true, totalFrames: 23, energyCost: 0, showSkillBanner: true, hitboxes: [],

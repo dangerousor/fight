@@ -3,9 +3,12 @@ import { FIGHTER_ROSTER } from '../../content/fighters';
 import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
 import { XINGKAI_CONFIG } from '../../content/fighters/xingkai';
 import { YANWU_CONFIG } from '../../content/fighters/yanwu';
-import { createMatchState, stepMatch } from '../combat';
+import { ZHEFENG_CONFIG } from '../../content/fighters/zhefeng';
+import { ZHIYUAN_CONFIG } from '../../content/fighters/zhiyuan';
+import { createMatchState, getHitboxWorldRect, resetForNextRound, stepMatch } from '../combat';
 import { GRAB_END, THROW_IMPACT } from '../finishers';
 import { CONTROL_LAYOUTS, createEmptyInput, InputManager } from '../input';
+import { echoActor } from '../poses';
 import { frameFighters } from '../renderer';
 import {
   ASSIST_PER_BAR, BURST_FRAMES, ENERGY_PER_BAR, GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, MAX_ASSIST_GAUGE, MAX_ENERGY, STAGE_LEFT, STAGE_RIGHT,
@@ -233,7 +236,7 @@ describe('BVN 6-button fighting engine', () => {
     expect(p1.comboCount).toBe(6);
   });
 
-  it.each(forms)('$name queues a directional wave without swallowing the opening shot', ({ config, burstFrames }) => {
+  it.each(forms)('$name queues a directional follow-up without swallowing the opener', ({ config, burstFrames }) => {
     for (const swapped of [true, false]) {
       for (const [route, direction] of [
         ['waveRise', { up: true }], ['waveSkim', { down: true }],
@@ -244,19 +247,139 @@ describe('BVN 6-button fighting engine', () => {
         p1.burstFrames = burstFrames;
         if (swapped) [p1.x, p2.x] = [p2.x, p1.x];
         const start = p1.x;
-        advance(state, 3, { specialPressed: true });
-        advance(state, 21, { ...direction, specialPressed: true });
+        const opening = advance(state, 3, { specialPressed: true });
+        opening.push(...advance(state, 1, { ...direction, specialPressed: true }));
+        for (let i = 0; i < 24 && p1.currentMove?.id === 'specialNeutral'; i++) opening.push(...advance(state, 1));
         expect(p1.currentMove?.id).toBe(route);
+        advance(state, 10);
+        if (config === ZHIYUAN_CONFIG) {
+          expect(state.projectiles).toHaveLength(0);
+          expect(opening.filter((e) => e.sfx === 'echoStep')).toHaveLength(burstFrames ? 2 : 1);
+          expect(opening.some((e) => e.sfx === 'echoHit')).toBe(false);
+          if (route === 'waveRush') expect((p1.x - start) * p1.facing).toBeGreaterThan(60);
+          else expect(p1.currentMove?.hitboxes.some((hit) => hit.echo)).toBe(true);
+          continue;
+        }
         expect(state.projectiles.some((p) => p.sourceMove === 1)).toBe(true);
         const second = state.projectiles.filter((p) => p.sourceMove === 2);
         if (route === 'waveRise') expect(second[0].vy).toBeLessThan(0);
-        if (route === 'waveSkim') expect(second[0].kind).toBe('groundWave');
+        if (route === 'waveSkim') {
+          expect(second[0].kind).toBe(config === ZHEFENG_CONFIG ? 'bladeWave' : 'groundWave');
+          expect(second[0].y).toBeGreaterThan(GROUND_Y - 16);
+        }
         if (route === 'waveRush') expect((p1.x - start) * p1.facing).toBeGreaterThan(60);
         if (route === 'waveRetreat') {
           expect(second).toHaveLength(2);
           expect((p1.x - start) * p1.facing).toBeLessThan(0);
         }
       }
+    }
+  });
+
+  it('uses the moving sword tip as the range boundary, with no impact sound on a miss', () => {
+    const forward = { right: true, specialPressed: true };
+    const state = makeFightingState(ZHEFENG_CONFIG);
+    const [actor, target] = state.fighters;
+    const start = actor.x;
+    advance(state, 10, forward);
+    const blade = actor.currentMove!.hitboxes[0];
+    const box = getHitboxWorldRect(actor, blade);
+    const distance = box.x + box.w - start + target.config.hurtboxWidth / 2;
+    for (const delta of [-0.25, 0.25]) {
+      const duel = makeFightingState(ZHEFENG_CONFIG);
+      const [f, other] = duel.fighters;
+      other.x = f.x + distance + delta;
+      const sounds = advance(duel, 36, forward).map((event) => event.sfx);
+      expect(sounds).toEqual(delta < 0 ? ['bladeSwing', 'bladeHit'] : ['bladeSwing']);
+      expect(other.hp < other.config.maxHp).toBe(delta < 0);
+    }
+  });
+
+  it('keeps the short and long contacts through hitstop and expiry; blocking replaces both impacts', () => {
+    for (const block of [false, true]) {
+      const state = makeFightingState(ZHEFENG_CONFIG);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + 56;
+      actor.burstFrames = 2;
+      const sounds = advance(state, 42, { right: true, specialPressed: true }, { down: block }).map((e) => e.sfx);
+      expect(sounds).toEqual(['shortSwing', block ? 'block' : 'shortHit', 'bladeSwing', block ? 'block' : 'bladeHit']);
+      expect(actor.comboCount).toBe(block ? 0 : 2);
+      expect(actor.burstFrames).toBe(0);
+    }
+  });
+
+  it('brings the echo in from the opposite side in either facing, without spending assist', () => {
+    for (const side of [-1, 1]) {
+      const state = makeFightingState(ZHIYUAN_CONFIG, ZHIYUAN_CONFIG);
+      const [actor, target] = state.fighters;
+      actor.burstFrames = 2;
+      target.x = actor.x + side * 56;
+      const opening = advance(state, 11, { specialPressed: true, right: side === 1, left: side === -1 });
+      const strike = actor.currentMove!.hitboxes[1];
+      const start = echoActor(actor, strike)!;
+      expect(start.facing).toBe(-side);
+      expect((start.x - target.x) * side).toBeGreaterThan(24);
+      const action = opening.concat(advance(state, 6));
+      const contact = echoActor(actor, strike)!;
+      expect((start.x - contact.x) * side).toBeGreaterThan(0);
+      expect(action.filter((event) => event.sfx?.endsWith('Hit')).map((event) => event.sfx)).toEqual(['palmHit', 'echoHit']);
+      expect(target.vx * side).toBeLessThan(0);
+      expect(actor.comboCount).toBe(2);
+      expect(actor.assistGauge).toBe(MAX_ASSIST_GAUGE);
+      expect(state.assists).toHaveLength(0);
+      expect(state.projectiles).toHaveLength(0);
+      resetForNextRound(state);
+      expect(echoActor(state.fighters[0], strike)).toBeNull();
+    }
+  });
+
+  it('cancels a visible echo on interruption and does not home in on a retreating target', () => {
+    const duel = makeFightingState(ZHIYUAN_CONFIG, ZHEFENG_CONFIG);
+    const [actor, target] = duel.fighters;
+    target.x = actor.x + 38;
+    advance(duel, 3, { specialPressed: true }, { attackPressed: true });
+    expect(echoActor(actor, actor.currentMove!.hitboxes[0])).not.toBeNull();
+    const events = advance(duel, 32);
+    expect(target.hp).toBe(target.config.maxHp);
+    expect(actor.hp).toBeLessThan(actor.config.maxHp);
+    expect(events.some((e) => e.sfx?.startsWith('echo'))).toBe(false);
+
+    const retreat = makeFightingState(ZHIYUAN_CONFIG);
+    retreat.fighters[1].x = retreat.fighters[0].x + 68;
+    const missed = advance(retreat, 30, { specialPressed: true }, { right: true });
+    expect(missed.map((e) => e.sfx)).toEqual(['echoIn', 'echoStep', 'echoOut']);
+    expect(retreat.fighters[0].comboCount).toBe(0);
+  });
+
+  it('keeps the rear kick in range after two point-blank normals, facing either way', () => {
+    for (const left of [false, true]) {
+      const state = makeFightingState(ZHIYUAN_CONFIG, ZHIYUAN_CONFIG);
+      const [actor, target] = state.fighters;
+      actor.burstFrames = BURST_FRAMES;
+      target.x = actor.x + (left ? -34 : 34);
+      advance(state, 9, { attackPressed: true });
+      advance(state, 10, { attackPressed: true });
+      const events = advance(state, 22, { specialPressed: true, left, right: !left });
+      expect(events.filter((event) => event.sfx === 'echoHit')).toHaveLength(1);
+      advance(state, 12, { attackPressed: true, up: true });
+      expect(actor.comboCount).toBe(5);
+      expect(target.grounded).toBe(false);
+    }
+  });
+
+  it.each([ZHEFENG_CONFIG, ZHIYUAN_CONFIG])('$name can launch after the full forward skill in either form', (config) => {
+    for (const burst of [0, BURST_FRAMES]) {
+      const state = makeFightingState(config);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + 56;
+      actor.burstFrames = burst;
+      advance(state, 1, { right: true, specialPressed: true });
+      for (let i = 0; i < 35 && (state.hitstopFrames || actor.stateFrame < actor.currentMove!.launcherCancelFrame!); i++) advance(state, 1);
+      const count = actor.comboCount;
+      expect(count).toBe(config === ZHEFENG_CONFIG && !burst ? 1 : 2);
+      advance(state, 12, { attackPressed: true, up: true });
+      expect(actor.comboCount).toBe(count + 1);
+      expect(target.grounded).toBe(false);
     }
   });
 

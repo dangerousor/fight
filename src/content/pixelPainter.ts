@@ -1,4 +1,4 @@
-import { RENDER_SCALE, type FighterAnimKey, type FighterPalette, type FighterTheme } from '../engine/types';
+import { RENDER_SCALE, type FighterAnimKey, type FighterPalette, type FighterTheme, type Joint } from '../engine/types';
 import { dressHead, drawBackGear, drawEquipment, poseWithGear } from './equipment';
 
 export const SPRITE_W = 64;
@@ -6,8 +6,23 @@ export const SPRITE_H = 64;
 export const SPRITE_FOOT_Y = 58;
 export const SPRITE_CENTER_X = 32;
 const PAD = 24;
+interface SpriteCanvas extends HTMLCanvasElement {
+  readonly poseOrigin?: { x: number; y: number; scale: number; prone: boolean };
+}
 
-export function drawFighterSprite(ctx: CanvasRenderingContext2D, sprite: HTMLCanvasElement): void {
+export function drawFighterSprite(ctx: CanvasRenderingContext2D, sprite: SpriteCanvas): void {
+  const frame = sprite.poseOrigin;
+  if (frame) {
+    if (frame.prone) {
+      ctx.save();
+      ctx.translate(23, -8);
+      ctx.scale(1, 0.55);
+      ctx.rotate(-Math.PI / 2);
+    }
+    ctx.drawImage(sprite, -frame.x, -frame.y, sprite.width / frame.scale, sprite.height / frame.scale);
+    if (frame.prone) ctx.restore();
+    return;
+  }
   ctx.drawImage(sprite, -SPRITE_CENTER_X - PAD, -SPRITE_FOOT_Y - PAD, SPRITE_W + 2 * PAD, SPRITE_H + 2 * PAD);
 }
 
@@ -132,19 +147,26 @@ export type Point = [number, number];
 // Poses stay in arena units. Rasterize the costume on a finer grid, including
 // padding for hair, scarves and the follow-through of kicks.
 export class FighterInk extends PixelGrid {
-  constructor() {
-    super((SPRITE_W + 2 * PAD) * RENDER_SCALE, (SPRITE_H + 2 * PAD) * RENDER_SCALE);
+  constructor(private readonly x0 = PAD, private readonly y0 = PAD,
+    width = SPRITE_W + 2 * PAD, height = SPRITE_H + 2 * PAD, private readonly scale = RENDER_SCALE) {
+    super(width * scale, height * scale);
+  }
+
+  toPoseCanvas(prone = false): SpriteCanvas {
+    return Object.assign(this.toCanvas(), {
+      poseOrigin: { x: this.x0, y: this.y0, scale: this.scale, prone },
+    });
   }
 
   box(color: string, x: number, y: number, w: number, h: number): void {
-    this.rect((x + PAD) * RENDER_SCALE, (y + PAD) * RENDER_SCALE, w * RENDER_SCALE, h * RENDER_SCALE, color);
+    this.rect((x + this.x0) * this.scale, (y + this.y0) * this.scale, w * this.scale, h * this.scale, color);
   }
 
   polygon(color: string, ...points: number[]): void {
     let top = this.height;
     let bottom = 0;
     for (let i = 0; i < points.length; i++) {
-      points[i] = (points[i] + PAD) * RENDER_SCALE;
+      points[i] = (points[i] + (i % 2 ? this.y0 : this.x0)) * this.scale;
       if (i % 2 === 1) {
         top = Math.min(top, points[i]);
         bottom = Math.max(bottom, points[i]);
@@ -167,7 +189,7 @@ export class FighterInk extends PixelGrid {
     }
   }
 
-  limb(color: string, a: Point, b: Point, start: number, end: number): void {
+  limb(color: string, a: Joint, b: Joint, start: number, end: number): void {
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
     const len = Math.hypot(dx, dy) || 1;
@@ -176,8 +198,8 @@ export class FighterInk extends PixelGrid {
     this.polygon(color,
       a[0] + x * start, a[1] + y * start, b[0] + x * end, b[1] + y * end,
       b[0] - x * end, b[1] - y * end, a[0] - x * start, a[1] - y * start);
-    this.disc((a[0] + PAD) * RENDER_SCALE, (a[1] + PAD) * RENDER_SCALE, (start - 0.25) * RENDER_SCALE, color);
-    this.disc((b[0] + PAD) * RENDER_SCALE, (b[1] + PAD) * RENDER_SCALE, (end - 0.25) * RENDER_SCALE, color);
+    this.disc((a[0] + this.x0) * this.scale, (a[1] + this.y0) * this.scale, (start - 0.25) * this.scale, color);
+    this.disc((b[0] + this.x0) * this.scale, (b[1] + this.y0) * this.scale, (end - 0.25) * this.scale, color);
   }
 }
 
@@ -812,7 +834,7 @@ export function renderFighterFrameCanvas(
   const pose = technique
     ? getPose(style, frameIdx < 2 ? 'charge' : anim === 'superUp' ? 'waveRise' : 'waveSkim', frameIdx < 2 ? frameIdx : 1, pal)
     : getPose(style, anim, frameIdx, pal);
-  if (signature) poseWithGear(pose, style, anim, frameIdx, isBurst);
+  if (signature) poseWithGear(pose, style, anim, frameIdx);
   const armor = style === 'star' || style === 'prism';
   const x = pose.hipX;
   const y = pose.hipY - 4;

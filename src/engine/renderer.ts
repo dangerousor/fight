@@ -1,10 +1,11 @@
-import { drawFinisher, drawUltimateIntro, drawWeaponShot } from '../content/finisherArt';
+import { drawFinisher, drawTrace, drawUltimateIntro, drawWeaponShot } from '../content/finisherArt';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
 import { assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
 import { CORE_IMPACT, spiralPose } from './finishers';
 import { awakenedPose, fighterPalette } from './forms';
 import { controlKeys } from './input';
+import { echoActor, poseIndex } from './poses';
 import type { SpriteBank } from './spriteSheet';
 import {
   ASSIST_PER_BAR,
@@ -46,12 +47,21 @@ function overlayRow(state: MatchState, cam: StageCamera, left: number, width: nu
 export function frameFighters(fighters: MatchState['fighters'], previous?: StageCamera): StageCamera {
   const [a, b] = fighters;
   // Enclose hair, extended limbs and feet, not just the two collision boxes.
-  const margin = (f: FighterRuntime) => f.config.theme === 'blade' || f.config.theme === 'chime' ? 53 : 36;
-  const left = Math.min(a.x - margin(a), b.x - margin(b));
-  const right = Math.max(a.x + margin(a), b.x + margin(b));
+  const margin = (f: FighterRuntime) => f.config.theme === 'blade' ? 79 : f.config.theme === 'chime' ? 53 : 36;
+  let left = Math.min(a.x - margin(a), b.x - margin(b));
+  let right = Math.max(a.x + margin(a), b.x + margin(b));
   const headroom = (f: FighterRuntime) =>
-    f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT ? 121 : 62;
-  const top = Math.min(a.y - headroom(a), b.y - headroom(b));
+    f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT ? 121 : f.config.theme === 'blade' ? 92 : 62;
+  let top = Math.min(a.y - headroom(a), b.y - headroom(b));
+  for (const fighter of fighters) {
+    for (const hit of fighter.currentMove?.hitboxes ?? []) {
+      const echo = echoActor(fighter, hit);
+      if (!echo) continue;
+      left = Math.min(left, echo.x - 36);
+      right = Math.max(right, echo.x + 36);
+      top = Math.min(top, echo.y - 60);
+    }
+  }
   const bottom = Math.max(a.y, b.y) + 4;
   const cx = LOGIC_WIDTH / 2;
   const cy = LOGIC_HEIGHT / 2;
@@ -139,6 +149,7 @@ export class PixelRenderer {
 
     for (const f of state.fighters) {
       drawFinisher(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion);
+      this.drawEchoes(ctx, f);
     }
 
     // Assists
@@ -196,6 +207,51 @@ export class PixelRenderer {
     this.drawPhaseAnnouncements(ctx, state);
   }
 
+  private drawEchoes(ctx: CanvasRenderingContext2D, f: FighterRuntime): void {
+    if (f.config.theme === 'kite' && f.currentMove?.id === 'burst' && f.stateFrame >= 4 && f.stateFrame < 24) {
+      const t = (f.stateFrame - 4) / 20;
+      const spread = this.reducedMotion ? 36 : 12 + 34 * Math.sin(Math.PI * t);
+      const sprite = this.sprites.getFighterFrame(f.config, 'dash', f.stateFrame, f.useAltPalette, true);
+      for (const dir of [-1, 1]) {
+        ctx.save();
+        ctx.translate(f.x + spread * dir, f.y);
+        ctx.scale(dir, 1);
+        ctx.globalAlpha = 0.6 * (1 - t);
+        drawFighterSprite(ctx, sprite);
+        ctx.restore();
+      }
+    }
+    for (const hit of f.currentMove?.hitboxes ?? []) {
+      const echo = echoActor(f, hit);
+      if (!echo) continue;
+      const { x, y, facing, track, age, remaining } = echo;
+      const pose = track[poseIndex(track, f.stateFrame)][1];
+      const sprite = this.sprites.getPoseFrame(f.config, pose, f.useAltPalette, f.moveAwakened, true);
+      const color = f.useAltPalette ? '#ffb8ee' : '#99ffdf';
+      ctx.save();
+      ctx.fillStyle = 'rgba(6,26,36,0.34)';
+      ctx.fillRect(x - 10, GROUND_Y - 1, 20, 2);
+      ctx.translate(Math.round(x), Math.round(y));
+      ctx.scale(facing, 1);
+      drawTrace(ctx, track, f.stateFrame, color, this.reducedMotion);
+      const opacity = Math.min(1, (age + 1) / 3, remaining / 5);
+      if (!this.reducedMotion && opacity < 1) {
+        ctx.fillStyle = color;
+        for (let i = 0; i < 9; i++) {
+          const u = ((i * 37) % 29 - 14) * (2 - opacity);
+          const v = -i * 5 - 10 + (i % 3 - 1) * 8 * (1 - opacity);
+          ctx.fillRect(u, v, 4, 2);
+        }
+        ctx.beginPath();
+        for (let i = 0; i < 12; i++) ctx.rect(-44, -60 + i * 5, 88, Math.ceil(5 * opacity));
+        ctx.clip();
+      }
+      ctx.globalAlpha = 0.83 * opacity;
+      drawFighterSprite(ctx, sprite);
+      ctx.restore();
+    }
+  }
+
   private drawFighter(ctx: CanvasRenderingContext2D, f: FighterRuntime, frameCount: number, rotation: number): void {
     // Ground shadow scales with altitude
     const airHeight = Math.max(0, GROUND_Y - f.y);
@@ -214,7 +270,8 @@ export class PixelRenderer {
       f.anim,
       f.stateFrame,
       f.useAltPalette,
-      awakenedPose(f)
+      awakenedPose(f),
+      f.currentMove
     );
 
     ctx.save();
@@ -308,6 +365,18 @@ export class PixelRenderer {
         ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#7dd3fc';
         ctx.fillRect(sx - 2, sy, 5, 1);
         ctx.fillRect(sx, sy - 2, 1, 5);
+      }
+    } else if (f.config.stances) {
+      const blade = f.config.theme === 'blade';
+      ctx.translate(cx, cy);
+      ctx.scale(f.facing, 1);
+      for (let i = 0; i < 9; i++) {
+        const t = ((frameCount + i * 13) % 54) / 54;
+        const x = (i % 2 ? -1 : 1) * (10 + 10 * Math.cos(i + t)) - t * 13;
+        const y = 22 - t * 58;
+        ctx.globalAlpha = Math.sin(Math.PI * t);
+        ctx.fillStyle = i % 3 ? pal.auraPrimary : pal.auraSecondary;
+        ctx.fillRect(Math.round(x), Math.round(y), blade ? 1 : 4, blade ? 5 : 2);
       }
     } else {
       ctx.translate(cx, cy);
@@ -475,7 +544,8 @@ export class PixelRenderer {
           v.anim,
           v.animFrame ?? 0,
           Boolean(v.useAltPalette),
-          Boolean(v.burstActive)
+          Boolean(v.burstActive),
+          v.move
         );
         ctx.globalAlpha = alpha * 0.48;
         ctx.translate(cx, cy);
@@ -490,6 +560,30 @@ export class PixelRenderer {
         ctx.beginPath();
         ctx.ellipse(cx, cy, 4 + t * 10 * v.scale, (12 + t * 14) * v.scale, 0, 0, Math.PI * 2);
         ctx.stroke();
+        break;
+      }
+      case 'edgeSpark':
+      case 'palmSpark': {
+        const edge = v.kind === 'edgeSpark';
+        ctx.translate(cx, cy);
+        ctx.scale(v.facing * v.scale, v.scale);
+        ctx.globalAlpha = alpha;
+        for (let i = 0; i < 9; i++) {
+          const len = (i === 0 && edge ? 37 : 9 + i * 1.5) * (0.72 + t);
+          const base = t * len;
+          const w = (edge ? 1.3 : 2.2) * alpha;
+          ctx.save();
+          ctx.rotate(i * 2.41 - (edge ? 0.85 : 0.25));
+          ctx.fillStyle = i % 3 === 0 ? '#fffce0' : v.color;
+          ctx.beginPath();
+          ctx.moveTo(base, -w);
+          ctx.lineTo(len, 0);
+          ctx.lineTo(base, w);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(-3, -3, 6, 6);
         break;
       }
       case 'hitSpark': {
@@ -656,12 +750,15 @@ export class PixelRenderer {
     const fighter = state.fighters[cut.slot];
     const awakened = awakenedPose(fighter);
     const palette = fighterPalette(fighter.config, fighter.useAltPalette, awakened);
+    const move = fighter.currentMove;
+    const intro = move?.track ? Math.max(1, (move.track.find(([, , part]) => part)?.[0] ?? 4) - 3) : 4;
     const sprite = this.sprites.getFighterFrame(
       fighter.config,
-      fighter.currentMove?.ultimate ? 'idle' : fighter.anim,
-      4,
+      move?.ultimate && !move.track ? 'idle' : fighter.anim,
+      intro,
       fighter.useAltPalette,
-      awakened
+      awakened,
+      move
     );
     if (fighter.currentMove?.ultimate) {
       drawUltimateIntro(ctx, cut, fighter, this.reducedMotion, sprite);
