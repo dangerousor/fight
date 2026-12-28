@@ -5,7 +5,7 @@ import type { FighterInk } from '../../pixelPainter';
 
 function wings(g: FighterInk, p: FighterPalette, pose: FighterPose) {
   const [sx, sy] = pose.shoulder;
-  const spread = pose.gesture === 'bow' || pose.gesture === 'loose' ? 1 : 0;
+  const spread = pose.gesture === 'bow' || pose.gesture === 'loose' || pose.gesture === 'wings' ? 1 : 0;
   const far = at(g, sx + 2, sy, spread * 0.16);
   for (let i = 0; i < 4; i++) {
     const x = 11 + 2 * i, y = -18 + 5 * i;

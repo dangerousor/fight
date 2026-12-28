@@ -1,5 +1,5 @@
 import { BLINK_FRAME, CORE_IMPACT, GRAB_END, THROW_IMPACT, skyCore, spiralPose, volleyArc, volleyPoint } from './finishers';
-import { awakenedPose, followFrame, nextMove, requiredEnergy } from './forms';
+import { awakenedPose, fighterForm, followFrame, nextMove, requiredEnergy } from './forms';
 import { getInputDirection, trackMotion } from './input';
 import { echoActor } from './poses';
 import {
@@ -482,6 +482,7 @@ function triggerDash(
   );
   spawnAfterimage(state, fighter, 14);
   fighter.currentMove = null;
+  fighter.moveAwakened = fighter.burstFrames > 0;
 
   if (isSubstitution) {
     opponent.assistLinkFrames = 0;
@@ -831,6 +832,7 @@ function handleFighterControl(
   const speedMult = fighter.burstFrames > 0 ? 1.18 : 1;
   if (moveDir !== 0) {
     const targetSpeed = fighter.config.walkSpeed * speedMult * (fighter.grounded ? 1 : 0.88);
+    if (fighter.grounded && (fighter.state !== 'run' || fighter.facing !== moveDir)) fighter.stateFrame = 0;
     fighter.vx = moveDir * targetSpeed;
     fighter.facing = moveDir > 0 ? 1 : -1;
     if (fighter.grounded) {
@@ -841,11 +843,21 @@ function handleFighterControl(
     fighter.vx *= fighter.grounded ? 0.55 : 0.94;
     if (Math.abs(fighter.vx) < 0.08) fighter.vx = 0;
     if (fighter.grounded) {
-      fighter.state = 'idle';
-      fighter.anim = 'idle';
+      if (fighter.state === 'run') plantFeet(fighter);
+      else if (fighter.anim !== 'plant' || fighter.stateFrame >= 4) {
+        fighter.state = 'idle';
+        fighter.anim = 'idle';
+      }
       fighter.facing = opponent.x >= fighter.x ? 1 : -1;
     }
   }
+}
+
+// A planted foot is a drawing of an actionable idle, never landing lag.
+function plantFeet(fighter: FighterRuntime): void {
+  fighter.state = 'idle';
+  fighter.stateFrame = 0;
+  fighter.anim = fighterForm(fighter.config, fighter.burstFrames > 0).footwork ? 'plant' : 'idle';
 }
 
 function blinkAcross(state: MatchState, fighter: FighterRuntime, x: number, distance: number): void {
@@ -936,15 +948,22 @@ function updateFighterStateAndPhysics(
   }
 
   // State-specific timelines
+  let stride = 1;
   if (fighter.state === 'dash') {
     if (fighter.stateFrame % 2 === 0) {
       spawnAfterimage(state, fighter, 10);
     }
     if (fighter.stateFrame >= fighter.config.dashFrames) {
       fighter.vx *= 0.35;
-      fighter.state = fighter.grounded ? 'idle' : 'fall';
-      fighter.anim = fighter.grounded ? 'idle' : 'fall';
-      fighter.stateFrame = 0;
+      if (fighter.grounded) plantFeet(fighter);
+      else {
+        fighter.state = 'fall';
+        fighter.anim = 'fall';
+        fighter.stateFrame = 0;
+      }
+    } else {
+      const form = fighterForm(fighter.config, fighter.moveAwakened);
+      if (form.footwork) stride = form.footwork.dash[fighter.stateFrame - 1];
     }
   } else if (fighter.state === 'attack' && fighter.currentMove) {
     const move = fighter.currentMove;
@@ -1104,7 +1123,7 @@ function updateFighterStateAndPhysics(
     }
   }
 
-  fighter.x += fighter.vx;
+  fighter.x += fighter.vx * stride;
   fighter.y += fighter.vy;
 
   // Stage bounds
@@ -1127,15 +1146,10 @@ function updateFighterStateAndPhysics(
       fighter.jumpsUsed = 0;
       if (wasAir) {
         spawnVfx(state, 'dust', fighter.x, GROUND_Y, fighter.facing, '#cbd5e1', '#64748b', 10, 0.8);
-        if (fighter.state === 'jump' || fighter.state === 'fall') {
-          fighter.state = 'idle';
-          fighter.anim = 'idle';
-          fighter.stateFrame = 0;
-        } else if (fighter.state === 'attack' && fighter.currentMove?.airOnly) {
+        if (fighter.state === 'jump' || fighter.state === 'fall' ||
+            (fighter.state === 'attack' && fighter.currentMove?.airOnly)) {
           fighter.currentMove = null;
-          fighter.state = 'idle';
-          fighter.anim = 'idle';
-          fighter.stateFrame = 0;
+          plantFeet(fighter);
         } else if (fighter.state === 'hurt' && fighter.stunFrames <= 0) {
           fighter.state = 'idle';
           fighter.anim = 'idle';
@@ -1148,6 +1162,7 @@ function updateFighterStateAndPhysics(
     if (fighter.state === 'jump' && fighter.vy > 0.5) {
       fighter.state = 'fall';
       fighter.anim = 'fall';
+      fighter.stateFrame = 0;
     }
   }
 }
@@ -1276,8 +1291,10 @@ function applyHitToDefender(
 
   state.hitstopFrames = Math.max(state.hitstopFrames, params.hitstop);
   const impact = params.impact;
-  const strength = impact ? Math.min(6, params.hitstop * 0.57) : params.damage >= 40 ? 6 : params.damage >= 24 ? 3.5 : 2;
-  addShake(state, Math.max(4, params.hitstop + 2), strength);
+  const physical = impact === 'palmSpark' || impact === 'edgeSpark';
+  const strength = physical ? Math.min(6, (params.hitstop - 3) * 0.75)
+    : impact ? Math.min(6, params.hitstop * 0.57) : params.damage >= 40 ? 6 : params.damage >= 24 ? 3.5 : 2;
+  if (strength > 0) addShake(state, physical ? 6 : Math.max(4, params.hitstop + 2), strength);
   const large = impact === 'skyRift' || impact === 'tailStorm' || impact === 'sageCrash';
   const tail = large ? 41 : impact === 'moonBurst' || impact === 'windVortex' || impact === 'crossRift' ? 23 : 11;
   spawnVfx(
@@ -1292,7 +1309,14 @@ function applyHitToDefender(
     params.damage >= 45 ? 1.25 : 1.0,
     impact ? {
       fighterSlot: defender.slot,
-      impact: { ownerSlot: attacker.slot, stop: params.hitstop, projectile: params.projectileKind, rising: params.knockbackY < 0 && !knockdown },
+      impact: {
+        ownerSlot: attacker.slot, stop: params.hitstop, projectile: params.projectileKind,
+        rising: params.knockbackY < 0 && !knockdown,
+        ...(physical && {
+          strikeAngle: Math.atan2(params.knockbackY, Math.abs(params.knockbackX)),
+          high: defender.y - params.impactY > 21,
+        }),
+      },
     } : undefined
   );
   events.push(soundAt(state, params.impactX, params.sfx));

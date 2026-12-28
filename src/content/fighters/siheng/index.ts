@@ -1,5 +1,4 @@
 import type { FighterPalette, HitboxSpec } from '../../../engine/types';
-import { choreograph } from '../choreography';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
 import { choreography, DOMAIN_CLOSE, DOMAIN_END, PURPLE_CAST, QUICK_CAST, staging } from './frames';
@@ -51,8 +50,8 @@ function routes(awake: boolean) {
   };
 }
 
-const blindfold = form('normal', {
-  name: '无下限', tip: '短掌、扫腿、直拳、侧踢，最后一掌送远', reach: 46, stride: 0, startup: 4, power: 31,
+const blindfold = form('normal', choreography(false), {
+  name: '无下限', tip: '直身短掌试距，扫腿后闪进出拳，收腿停一拍再推远', reach: 46, stride: 0, power: 31,
   lights: ['拨手', '扫踢', '直拳', '侧踢', '推掌'], color: blue, routes: routes(false),
 }, {
   specialNeutral: skill('术式顺转「苍」', '收拢手指，蓝色引力核命中后拉近对手', 26, {
@@ -97,8 +96,8 @@ const blindfold = form('normal', {
   }),
 });
 
-const sixEyes = form('awakened', {
-  name: '六眼', tip: '瞬步压近，掌拳交替，侧踢击飞', reach: 46, stride: 0.6, startup: 3, power: 29,
+const sixEyes = form('awakened', choreography(true), {
+  name: '六眼', tip: '瞬步压近，掌拳交替，侧踢击飞', reach: 46, stride: 0.6, power: 29,
   lights: ['截步', '寸拳', '横掌', '穿身拳', '回旋踢'], color: violet, routes: routes(true),
 }, {
   specialNeutral: skill('苍·双引', '前后两道引力先后拉近，接方向技能', 27, {
@@ -139,13 +138,13 @@ const sixEyes = form('awakened', {
   }),
 });
 
-export const SIHENG_CONFIG = choreograph(fighter({
+export const SIHENG_CONFIG = fighter({
   id: 'siheng', name: '司衡', title: '五条悟', theme: 'infinity',
   archetype: '无下限术式 · 控距', description: '苍拉近，赫弹开，红蓝汇合释放茈。摘下眼罩后可在术式间瞬移追击。',
   maxHp: 965, walkSpeed: 3.1, jumpVelocity: -10.7, doubleJumpVelocity: -9.6,
   dashSpeed: 9.4, dashFrames: 10, hurtboxWidth: 25, hurtboxHeight: 48,
   paletteP1, paletteP2: { ...paletteP1, outfitPrimary: '#546797', outfitShadow: '#253364', outfitSecondary: '#8196cb', accent: '#cdf1ff' },
   burstPalette: { ...paletteP1, outfitPrimary: '#1d2542', outfitSecondary: '#374477', auraPrimary: blue, auraSecondary: '#ceffff' },
-}, blindfold, sixEyes, '六眼·摘下眼罩', '短距换位，缩短虚式的合成过程'), choreography(false), choreography(true), staging);
+}, blindfold, sixEyes, '六眼·摘下眼罩', '短距换位，缩短虚式的合成过程', staging);
 
 export const SIHENG = { config: SIHENG_CONFIG, art, sounds };

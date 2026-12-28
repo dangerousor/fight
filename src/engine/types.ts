@@ -30,6 +30,7 @@ export const LIGHT_CHAIN = ['light1', 'light2', 'light3', 'light4', 'light5'] as
 export type FighterAnimKey =
   | 'idle'
   | 'run'
+  | 'plant'
   | 'jump'
   | 'fall'
   | 'block'
@@ -136,6 +137,17 @@ export type SfxId =
   | 'palmSwing'
   | 'palmHit'
   | 'palmFinish'
+  | 'kickHit'
+  | 'kickFinish'
+  | 'bodyBlow'
+  | 'risingBlow'
+  | 'gauntletSwing'
+  | 'gauntletHit'
+  | 'gauntletFinish'
+  | 'chopHit'
+  | 'chopFinish'
+  | 'staffHit'
+  | 'pressFinish'
   | 'echoIn'
   | 'echoStep'
   | 'echoHit'
@@ -221,10 +233,12 @@ export interface FighterPose {
   hip: Joint;
   shoulder: Joint;
   frontFoot: Joint;
+  frontKnee?: Joint;
   backFoot: Joint;
   hand: Joint;
+  elbow?: Joint;
   offHand: Joint;
-  gesture?: 'palm' | 'spacium' | 'bow' | 'loose' | 'point' | 'flick' | 'uncover' | 'domain';
+  gesture?: 'palm' | 'spacium' | 'bow' | 'loose' | 'point' | 'flick' | 'uncover' | 'domain' | 'wings';
   edge?: Joint;
   shortEdge?: Joint;
   sheathed?: boolean;
@@ -241,6 +255,13 @@ export type StrikePart = 'edge' | 'shortEdge' | 'hand' | 'offHand' | 'frontFoot'
 export type PoseTrack = readonly (readonly [frame: number, pose: FighterPose, strike?: StrikePart])[];
 export type Stances = Record<'idle' | 'run' | 'jump' | 'fall' | 'block' | 'hurt' | 'knockdown' | 'dash' | 'victory',
   readonly FighterPose[]>;
+
+export interface Footwork {
+  runTicks: number;
+  plant: FighterPose;
+  /** Forward speed per dash tick, before the existing exit brake. */
+  dash: readonly number[];
+}
 
 export interface EchoStrike {
   track: PoseTrack;
@@ -458,6 +479,7 @@ export interface FighterForm {
   moves: Record<Exclude<MoveId, 'burst'>, MoveDef>;
   moveListSummary: Record<Exclude<GuideMoveId, 'burst'>, string>;
   stances?: Stances;
+  footwork?: Footwork;
 }
 
 export interface FighterConfig extends FighterForm {
@@ -611,6 +633,8 @@ export interface VfxEntity {
   impact?: {
     ownerSlot: PlayerSlot;
     stop: number;
+    strikeAngle?: number;
+    high?: boolean;
     projectile?: ProjectileKind;
     rising: boolean;
   };

@@ -1,7 +1,6 @@
 import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../../engine/finishers';
 import type { FighterPalette } from '../../../engine/types';
 import { blackMoonFrames, heavyBlade, splitBlade, staging } from './frames';
-import { choreograph } from '../choreography';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
 import { sounds } from './sounds';
@@ -15,8 +14,8 @@ const paletteP1: FighterPalette = {
   auraPrimary: steel, auraSecondary: '#fff8d2',
 };
 
-const longBlade = form('normal', {
-  name: '斩月', tip: '拔刀刺、横扫、挑斩、截击、重劈', reach: 56, stride: -0.5, startup: 5, power: 36,
+const longBlade = form('normal', heavyBlade, {
+  name: '斩月', tip: '拔刀探刺、横扫、反挑，低位截腰后举刀重劈', reach: 56, stride: -0.5, power: 36,
   lights: ['探锋', '截膝', '背刃挑', '拦腰刺', '断脊'], color: steel,
   routes: {
     waveRise: skill('月牙·上弦', '反挑，月牙斜上飞出', 23, {
@@ -100,8 +99,8 @@ const longBlade = form('normal', {
   }),
 });
 
-const paired = form('awakened', {
-  name: '双斩月', tip: '短刃截击，长刃回切，错手压低', reach: 41, stride: 1.6, startup: 3, power: 30,
+const paired = form('awakened', splitBlade, {
+  name: '双斩月', tip: '短刃截击、长刃削腿，错手回切后双刃合势', reach: 41, stride: 1.6, power: 30,
   lights: ['探短', '削胫', '折腕', '回锋', '断流'], color: ember,
   routes: {
     waveRise: skill('双刀·升月', '长刃向上切出月牙', 23, {
@@ -162,7 +161,7 @@ const paired = form('awakened', {
   }),
 });
 
-export const ZHEFENG_CONFIG = choreograph(fighter({
+export const ZHEFENG_CONFIG = fighter({
   id: 'zhefeng', name: '折锋', title: '黑崎一护 · 千年血战篇', theme: 'blade',
   archetype: '斩月 · 月牙天冲', description: '拔刀挥出月牙。觉醒后短刀横划、长刀纵劈，合为十字冲。',
   maxHp: 1010, walkSpeed: 3.05, jumpVelocity: -10.6, doubleJumpVelocity: -9.3,
@@ -171,6 +170,6 @@ export const ZHEFENG_CONFIG = choreograph(fighter({
   paletteP2: { ...paletteP1, outfitPrimary: '#354b85', outfitShadow: '#172550', outfitSecondary: '#668bc2', accent: '#68e2fb' },
   burstPalette: { ...paletteP1, outfitPrimary: '#182136', outfitShadow: '#0a0e1a', outfitSecondary: '#39455d',
     accent: '#ae2725', auraPrimary: ember, auraSecondary: '#fff6ca' },
-}, longBlade, paired, '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲'), heavyBlade, splitBlade, staging);
+}, longBlade, paired, '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲', staging);
 
 export const ZHEFENG = { config: ZHEFENG_CONFIG, art, sounds };

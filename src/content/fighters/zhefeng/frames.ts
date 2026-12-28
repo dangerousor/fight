@@ -2,6 +2,7 @@ import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../../en
 import { contactLine } from '../../../engine/poses';
 import type { FighterPose, Joint } from '../../../engine/types';
 import { recoil, type Choreography, type Staging } from '../choreography';
+import { step } from '../kit';
 
 function along([x, y]: Joint, degrees: number, length: number): Joint {
   const angle = degrees * Math.PI / 180;
@@ -66,49 +67,71 @@ function horn(pose: FighterPose): FighterPose {
   return { ...pose, finisher: 'horn' };
 }
 
+const haul = sword([-4, -16], [4, -28], [16, -1], [-16, -1], [-9, -20], -166, 12);
+const skid = sword([-3, -12], [5, -24], [18, -1], [-13, -1], [7, -14], -18, -8);
+const glide = sword([2, -12], [16, -20], [14, -5], [-19, -8], [-4, -16], -178, 19);
+const intercept = sword([1, -13], [8, -25], [17, -1], [-16, -1], [18, -19], 1, -5);
+const arcUp = sword([1, -18], [6, -30], [15, -3], [-16, -1], [22, -25], -35, 12);
+const cleaveDown = sword([7, -13], [16, -23], [23, -1], [-18, -2], [27, -31], 37, 21);
+const heave = sword([-7, -16], [-10, -31], [11, -8], [-13, -1], [-9, -48], -132, -5);
+
 export const heavyBlade: Choreography = {
-  comboStops: [4, 4, 6, 4, 10],
+  comboStops: [3, 5, 6, 3, 12],
+  beats: [
+    { steps: [step(3, 3.6), step(5, 0.3)], push: 1.8, link: 1 },
+    { steps: [step(2, 3.2), step(4, 5.2), step(6, 0.6)], push: 2.1 },
+    { steps: [step(3, 2.5), step(6, 6.2), step(8, 0.3)], push: 2.3 },
+    { steps: [step(2, 4.7), step(4, 0)], push: 1.7, link: 1 },
+    { steps: [step(1, 0), step(6, 4.8), step(9, 6), step(10, 0)], push: 8.7, lift: -5.6, recovery: 23 },
+  ],
+  footwork: { runTicks: 4, plant: skid, dash: [0.42, 0.58, 1.8, 2, 1.85, 1.25, 0.85, 0.6, 0.4, 0.25] },
   stances: {
     idle: [rest, { ...rest, wind: 2 }, exhale, { ...exhale, wind: 4 }, exhale, { ...rest, wind: -1 }],
     run: [
-      sword([0, -18], [9, -30], [17, -2], [-18, -1], [-1, -22], -164, 12),
+      haul,
       sword([0, -16], [10, -28], [7, -1], [-10, -11], [-2, -21], -169, 9),
       sword([0, -18], [8, -31], [-17, -2], [16, -1], [-3, -21], -174, 13),
       sword([0, -17], [8, -30], [-10, -13], [6, -1], [-2, -23], -169, 11),
     ],
-    jump: [vault, finish], fall: [vault, flying], block: [parry, { ...parry, wind: -2 }],
-    hurt: [stumble, recoil(settle)], knockdown: [stumble, fall], dash: [stepIn, crest], victory: [finish, guard, settle],
+    jump: [glide, vault, { ...finish, backFoot: [-14, -10] }], fall: [flying, { ...plummet, frontFoot: [13, -3] }],
+    block: [parry, { ...parry, wind: -2 }], dash: [haul, glide, { ...glide, wind: 23 }, stepIn, skid],
+    hurt: [stumble, recoil(settle)], knockdown: [recoil(sword([-2, -17], [-15, -24], [15, -9], [-1, -3], [4, -31], 26, -11)), fall],
+    victory: [finish, guard, settle],
   },
   actions: {
-    light1: [[1, unsheathe], [3, parry], [5, thrust, 'edge'], [8, chop], [11, drag], [15, guard]],
-    light2: [[1, drag], [3, draw], [5, load], [6, sweep, 'edge'], [9, sink], [13, drag], [18, breathe]],
-    light3: [[1, grounded], [4, draw], [6, drag], [7, rise, 'edge'], [10, finish], [14, lift], [20, guard]],
-    light4: [[1, lift], [3, across], [5, thrust, 'edge'], [8, parry], [12, load], [16, guard]],
-    light5: [[1, load], [3, cock], [5, stepIn], [6, crest], [7, chop, 'edge'], [11, sink], [16, grounded], [21, drag], [26, guard]],
-    drive: [[1, load], [3, draw], [4, sweep, 'edge'], [6, drag], [8, draw], [9, rise, 'edge'], [12, finish], [16, parry], [20, guard]],
-    cross: [[1, draw], [3, across], [5, crest], [6, chop, 'edge'], [10, sink], [15, drag], [20, guard]],
-    upAttack: [[1, load], [3, draw], [4, drag], [5, rise, 'edge'], [10, finish], [16, vault], [21, flying]],
-    downAttack: [[1, parry], [4, lift], [7, crest], [9, sink, 'edge'], [13, grounded], [19, drag], [26, guard]],
-    airAttack: [[1, vault], [3, crest], [4, flying, 'edge'], [9, plummet], [14, vault]],
-    airFollow: [[1, flying], [3, plummet], [4, vault, 'edge'], [8, rise], [13, finish], [17, vault]],
-    airSpike: [[1, finish], [2, crest], [3, plummet, 'edge'], [10, flying], [15, vault]],
-    specialNeutral: [[1, unsheathe], [3, across], [6, cock], [8, stepIn], [9, crest], [10, chop, 'edge'], [13, sweep], [18, drag], [24, guard]],
-    specialForward: [[1, load], [3, lift], [5, cock], [7, stepIn], [9, crest], [10, chop, 'edge'], [13, sink], [18, grounded], [23, drag], [28, guard]],
+    light1: [[1, unsheathe], [2, lift], [3, parry], [4, settle], [5, thrust, 'edge'], [8, intercept], [11, drag], [15, guard]],
+    light2: [[1, intercept], [2, drag], [4, haul], [5, draw], [6, sweep, 'edge'], [10, sink], [14, skid], [18, breathe]],
+    light3: [[1, sink], [3, grounded], [5, coilLow], [7, drag], [8, arcUp, 'edge'], [12, finish], [16, lift], [21, guard]],
+    light4: [[1, finish], [2, across], [3, skid], [4, intercept, 'edge'], [8, parry], [12, load], [15, guard]],
+    light5: [[1, drag], [3, load], [4, cock], [6, heave], [8, stepIn], [9, crest], [10, cleaveDown, 'edge'],
+      [14, sink], [18, grounded], [23, skid], [29, guard]],
+    drive: [[1, haul], [3, draw], [4, sweep, 'edge'], [6, drag], [8, coilLow], [9, rise, 'edge'], [12, finish], [16, parry], [20, guard]],
+    cross: [[1, haul], [3, glide], [4, stepIn], [5, crest], [6, chop, 'edge'], [10, sink], [15, skid], [20, guard]],
+    upAttack: [[1, load], [2, coilLow], [3, draw], [4, drag], [5, rise, 'edge'], [10, finish], [16, vault], [21, flying]],
+    downAttack: [[1, parry], [3, heave], [5, lift], [7, crest], [9, sink, 'edge'], [13, grounded], [19, skid], [26, guard]],
+    airAttack: [[1, vault], [2, lift], [3, crest], [4, flying, 'edge'], [9, plummet], [14, vault]],
+    airFollow: [[1, flying], [3, plummet], [4, vault, 'edge'], [8, rise], [13, finish], [17, glide]],
+    airSpike: [[1, finish], [2, crest], [3, plummet, 'edge'], [10, flying], [15, skid]],
+    specialNeutral: [[1, unsheathe], [3, across], [5, drawBack], [6, cock], [8, stepIn], [9, crest],
+      [10, chop, 'edge'], [13, cleaveDown], [16, sweep], [19, drag], [24, guard]],
+    specialForward: [[1, load], [3, lift], [5, cock], [6, glide], [7, stepIn], [9, crest], [10, chop, 'edge'],
+      [13, sink], [18, grounded], [23, skid], [28, guard]],
     specialBack: [[1, parry], [3, grounded], [6, draw], [8, rise, 'edge'], [11, finish], [17, lift], [23, load], [27, guard]],
     specialUp: [[1, settle], [4, grounded], [7, sweep], [9, rise, 'edge'], [13, finish], [20, lift], [27, guard]],
     specialDown: [[1, guard], [3, lift], [6, cock], [9, stepIn], [11, chop], [12, sink, 'edge'], [16, grounded], [24, drag], [31, guard]],
-    specialMotion: [[1, parry], [5, load], [9, cock], [13, stepIn], [15, crest], [16, chop, 'edge'], [20, sink], [27, grounded], [35, draw], [40, guard]],
-    airSpecial: [[1, vault], [2, crest], [3, plummet, 'edge'], [13, flying], [19, vault]],
+    specialMotion: [[1, parry], [5, load], [7, drawBack], [10, cock], [12, heave], [13, stepIn], [15, crest],
+      [16, chop, 'edge'], [20, cleaveDown], [24, sink], [29, grounded], [35, draw], [40, guard]],
+    airSpecial: [[1, vault], [2, crest], [3, plummet, 'edge'], [13, flying], [17, glide], [20, vault]],
     waveRise: [[1, grounded], [3, draw], [4, rise, 'edge'], [8, finish], [14, parry], [20, guard]],
     waveSkim: [[1, load], [3, parry], [5, sweep, 'edge'], [10, sink], [18, drag], [24, guard]],
     waveRush: [[1, draw], [3, load], [5, thrust, 'edge'], [15, chop], [19, drag], [25, guard]],
     waveRetreat: [[1, load], [3, crest], [4, chop, 'edge'], [7, drag], [10, rise, 'edge'], [15, finish], [21, parry], [27, guard]],
     super1: [
-      [1, unsheathe], [5, cock], [9, stepIn], [12, crest], [downstroke, chop, 'edge'],
+      [1, unsheathe], [4, across], [6, cock], [8, heave], [9, stepIn], [12, crest], [downstroke, chop, 'edge'],
       [17, sink], [24, grounded], [31, drag], [38, coilLow], [46, draw], [49, sweep], [upswing, rise, 'edge'],
       [54, crest], [60, highGuard], [67, parry], [74, load], [80, across], [86, drawBack],
-      [94, { ...drawBack, wind: 17 }], [99, cock], [103, stepIn], [106, crest], [cleaver, fullReach, 'edge'],
-      [112, sink], [119, grounded], [125, drag], [131, guard],
+      [94, { ...drawBack, wind: 17 }], [99, cock], [101, heave], [103, stepIn], [106, crest], [cleaver, fullReach, 'edge'],
+      [112, cleaveDown], [116, sink], [119, grounded], [125, drag], [131, guard],
     ],
     superUp: [
       [1, unsheathe], [4, { ...parry, finisher: 'tensa' }], [8, { ...coilLow, finisher: 'tensa' }],
@@ -145,8 +168,20 @@ const dive = sword([1, -17], [10, -26], [11, -8], [-12, -16], [21, -13], 38, 13,
 const stagger = recoil(sword([-3, -17], [-12, -28], [10, -4], [-14, -1], [2, -15], 16, -8, [[-20, -23], -164]));
 const down = recoil(sword([-1, -17], [-6, -29], [11, -2], [-12, -1], [5, -23], -80, 0, [[-6, -19], -86]), true);
 
+const stream = sword([1, -14], [14, -21], [8, -8], [-18, -10], [-3, -15], -170, 19, [[-6, -28], -165]);
+const switchHands = sword([-1, -17], [4, -29], [-11, -5], [13, -1], [-5, -34], -153, -10, [[17, -23], 20]);
+const twinFinish = sword([7, -15], [16, -25], [22, -1], [-16, -4], [29, -27], -6, 20, [[19, -17], -75]);
+
 export const splitBlade: Choreography = {
-  comboStops: [3, 4, 3, 5, 9],
+  comboStops: [2, 4, 2, 5, 10],
+  beats: [
+    { steps: [step(1, 6.9), step(3, 0)], push: 1.6, link: 1 },
+    { steps: [step(2, 5), step(5, 0.5)], push: 2.1 },
+    { steps: [step(1, 6.5), step(3, 0)], push: 1.4, link: 1 },
+    { steps: [step(3, 6.7), step(6, 0.4)], push: 2.1 },
+    { steps: [step(1, 1.5), step(4, 8.5), step(7, 0.8)], push: 9.3, lift: -6.1 },
+  ],
+  footwork: { runTicks: 3, plant: coil, dash: [1.15, 1.55, 1.65, 1.3, 0.65, 0.7, 1.35, 1.1, 0.6, 0.3] },
   stances: {
     idle: [twinGuard, { ...twinGuard, wind: 2 }, twinRest, { ...twinRest, wind: 5 }, twinRest, { ...twinGuard, wind: -1 }],
     run: [
@@ -155,15 +190,16 @@ export const splitBlade: Choreography = {
       sword([0, -16], [11, -27], [-16, -2], [17, -1], [0, -18], -164, 14, [[-8, -23], -175]),
       sword([0, -15], [11, -26], [-9, -10], [7, -1], [2, -15], -168, 11, [[-6, -22], -161]),
     ],
-    jump: [turn, high], fall: [flight, turn], block: [close, scissor], dash: [turn, catchStep],
-    hurt: [stagger, recoil(coil)], knockdown: [stagger, down], victory: [split, scissor, open],
+    jump: [turn, stream, high], fall: [flight, dive], block: [close, scissor], dash: [prowl, stream, turn, catchStep, coil],
+    hurt: [stagger, recoil(coil)], knockdown: [recoil({ ...split, shoulder: [-12, -31], frontFoot: [18, -11] }), down],
+    victory: [split, scissor, open],
   },
   actions: {
     light1: [[1, close], [2, scissor], [3, catchStep, 'shortEdge'], [6, hookUp], [9, scissor], [13, open]],
-    light2: [[1, hookUp], [3, coil], [4, rake, 'edge'], [7, low], [11, coil], [15, prowl]],
-    light3: [[1, low], [3, close], [4, press], [5, scissor, 'shortEdge'], [8, catchStep], [13, hookUp], [17, open]],
-    light4: [[1, scissor], [3, coil], [5, returnCut, 'edge'], [8, high], [12, split], [16, open]],
-    light5: [[1, split], [3, press], [5, scissor], [7, rake, 'edge'], [11, low], [16, coil], [21, close], [25, open]],
+    light2: [[1, hookUp], [2, switchHands], [4, coil], [5, rake, 'edge'], [9, low], [12, coil], [16, prowl]],
+    light3: [[1, low], [2, press], [3, scissor, 'shortEdge'], [7, catchStep], [12, hookUp], [17, open]],
+    light4: [[1, scissor], [3, switchHands], [5, coil], [6, returnCut, 'edge'], [10, high], [13, split], [17, open]],
+    light5: [[1, high], [2, split], [4, stream], [6, scissor], [7, twinFinish, 'edge'], [12, cleave], [16, coil], [21, close], [25, open]],
     drive: [[1, coil], [3, close], [4, catchStep, 'shortEdge'], [7, scissor], [9, returnCut, 'edge'], [13, high], [18, open]],
     cross: [[1, low], [3, turn], [4, press], [6, scissor, 'shortEdge'], [10, hookUp], [15, close], [20, prowl]],
     upAttack: [[1, prowl], [3, low], [4, coil], [5, high, 'edge'], [10, split], [16, turn], [22, flight]],
@@ -171,12 +207,14 @@ export const splitBlade: Choreography = {
     airAttack: [[1, flight], [3, press], [4, turn, 'shortEdge'], [9, dive], [14, flight]],
     airFollow: [[1, turn], [3, dive], [4, flight, 'edge'], [9, high], [14, turn]],
     airSpike: [[1, split], [2, press], [3, dive, 'edge'], [10, flight], [16, turn]],
-    specialNeutral: [[1, scissor], [3, close], [5, horizontal, 'shortEdge'], [8, overhead], [11, press], [12, cleave, 'edge'], [15, rake], [20, open], [23, twinGuard]],
+    specialNeutral: [[1, scissor], [3, close], [5, horizontal, 'shortEdge'], [8, overhead], [10, split], [11, press],
+      [12, cleave, 'edge'], [15, rake], [18, coil], [21, open], [23, twinGuard]],
     specialForward: [[1, coil], [2, close], [3, scissor], [4, catchStep, 'shortEdge'], [7, hookUp], [9, coil], [11, returnCut, 'edge'], [14, high], [17, split], [21, close], [24, open]],
     specialBack: [[1, scissor], [3, low], [5, coil], [6, returnCut, 'edge'], [10, high], [15, close], [22, open]],
     specialUp: [[1, close], [3, low], [4, hookUp, 'shortEdge'], [7, coil], [9, high, 'edge'], [13, split], [20, flight]],
     specialDown: [[1, prowl], [3, close], [4, low, 'shortEdge'], [8, press], [10, rake, 'edge'], [16, coil], [22, open]],
-    specialMotion: [[1, coil], [4, scissor], [6, catchStep, 'shortEdge'], [9, turn], [11, press], [13, rake, 'edge'], [16, low], [19, returnCut, 'edge'], [24, high], [28, open]],
+    specialMotion: [[1, coil], [4, scissor], [6, catchStep, 'shortEdge'], [9, turn], [10, stream], [11, press],
+      [13, rake, 'edge'], [16, low], [18, coil], [19, returnCut, 'edge'], [24, high], [28, open]],
     airSpecial: [[1, flight], [2, press], [3, turn, 'shortEdge'], [6, coil], [8, flight, 'edge'], [13, high], [17, turn]],
     waveRise: [[1, low], [3, coil], [4, high, 'edge'], [9, split], [15, close], [21, open]],
     waveSkim: [[1, scissor], [3, press], [5, rake, 'edge'], [10, low], [18, coil], [24, prowl]],
@@ -184,7 +222,7 @@ export const splitBlade: Choreography = {
     waveRetreat: [[1, low], [3, scissor], [4, hookUp, 'shortEdge'], [7, press], [10, rake, 'edge'], [15, coil], [22, prowl]],
     super1: [
       [1, close], [4, scissor], [7, horizontal, 'shortEdge'], [12, overhead], [18, { ...overhead, wind: 14 }],
-      [22, press], [24, cleave, 'edge'], [29, rake], [35, low], [43, coil], [48, open], [54, twinGuard],
+      [21, split], [22, press], [24, cleave, 'edge'], [29, rake], [35, low], [40, switchHands], [43, coil], [48, open], [54, twinGuard],
     ],
     superUp: [[1, scissor], [3, close], [5, catchStep, 'shortEdge'], [8, hookUp], [10, low], [12, coil], [14, high, 'edge'], [19, split], [25, scissor], [31, open]],
     superDown: [[1, coil], [3, scissor], [5, catchStep, 'shortEdge'], [8, turn], [11, split], [13, press], [14, rake, 'edge'], [18, low], [25, coil], [32, prowl]],
@@ -192,7 +230,7 @@ export const splitBlade: Choreography = {
 };
 
 export const staging: Staging = {
-  burst: [[1, parry], [3, lift], [4, close], [7, scissor], [10, split], [19, high], [25, prowl], [31, twinGuard]],
+  burst: [[1, parry], [3, lift], [4, close], [7, scissor], [10, split], [16, switchHands], [19, high], [25, prowl], [31, twinGuard]],
   burstSound: 'bladeSplit',
   launch(move, shot, [frame, pose, part]) {
     if (frame !== shot.frame || (part !== 'edge' && part !== 'shortEdge')) {

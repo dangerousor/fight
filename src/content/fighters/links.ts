@@ -1,44 +1,18 @@
-import type { MoveDef, ProjectileKind, VfxKind, WaveFollow } from '../../engine/types';
+import type { MoveDef, ProjectileKind, WaveFollow } from '../../engine/types';
 
-type Link = 'light4' | 'light5' | 'drive' | 'cross' | 'airFollow' | 'airSpike' | WaveFollow;
+type Link = 'drive' | 'cross' | 'airFollow' | 'airSpike' | WaveFollow;
 
 type LinkStyle = {
   color: string;
   glow: string;
-  impact: Exclude<VfxKind, 'dashAfterimage'>;
   names: Record<Link, string>;
   reach: number;
   stride: number;
-  fourth: number;
-  fifth: number;
 } & ({ projectile: ProjectileKind; speed: number } | { routes: Record<WaveFollow, MoveDef> });
 
 export function comboLinks(profile: LinkStyle): Record<Link, MoveDef> {
-  const { color, glow, impact, names, reach, stride, fourth, fifth } = profile;
+  const { color, glow, names, reach, stride } = profile;
   const melee: Record<Exclude<Link, WaveFollow>, MoveDef> = {
-    light4: {
-      id: 'light4', displayName: names.light4, animation: 'light4',
-      groundOnly: true, totalFrames: 18, energyCost: 0, cancelStart: 7, cancelEnd: 16, nextComboMove: 'light5',
-      velocityEvents: [{ frame: 2, vx: 4.6 + stride }],
-      sfxEvents: [{ frame: 3, sfx: 'swingLight' }],
-      hitboxes: [{
-        id: 'fourth', startFrame: 5, endFrame: 10, offsetX: 24 + reach / 2, offsetY: -27, width: 35 + reach, height: 29,
-        damage: fourth, hitstun: 21, blockstun: 10, knockbackX: 2.1, knockbackY: 0,
-        hitstop: 4, energyGainAttacker: 9, energyGainDefender: 7, sfx: 'hitLight',
-      }],
-    },
-    light5: {
-      id: 'light5', displayName: names.light5, animation: 'light5',
-      groundOnly: true, totalFrames: 28, energyCost: 0, cancelEnd: 18,
-      velocityEvents: [{ frame: 4, vx: 5.4 + stride }],
-      sfxEvents: [{ frame: 5, sfx: 'swingHeavy' }],
-      vfxEvents: [{ frame: 7, kind: impact, offsetX: 27 + reach / 2, offsetY: -24, color, duration: 14 }],
-      hitboxes: [{
-        id: 'finish', startFrame: 7, endFrame: 13, offsetX: 31 + reach / 2, offsetY: -26, width: 40 + reach, height: 34,
-        damage: fifth, hitstun: 28, blockstun: 15, knockbackX: 8, knockbackY: -5.8,
-        knockdown: true, hitstop: 8, energyGainAttacker: 15, energyGainDefender: 11, sfx: 'hitHeavy',
-      }],
-    },
     drive: {
       id: 'drive', displayName: names.drive, animation: 'drive',
       groundOnly: true, totalFrames: 23, energyCost: 0, cancelStart: 9, cancelEnd: 20,

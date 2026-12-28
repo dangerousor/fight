@@ -1,6 +1,17 @@
 import { cue, type SoundBank } from '../../../engine/sound';
 
 export const sounds: SoundBank = {
+  chopHit: cue('横手刀', (audio, t) => {
+    audio.playFilteredNoise(t, 0.044, 6800, 1200, 'bandpass', 0.94, 0.001);
+    audio.playTone(t, 0.12, 'triangle', 416, 68, 0.62, 0.001);
+    audio.playTone(t + 0.009, 0.14, 'sine', 157, 55, 0.48);
+  }),
+  chopFinish: cue('破空重击', (audio, t) => {
+    audio.playFilteredNoise(t, 0.087, 5300, 320, 'lowpass', 0.89, 0.001);
+    audio.playTone(t, 0.16, 'triangle', 243, 47, 0.92, 0.001);
+    audio.playTone(t + 0.021, 0.34, 'sine', 135, 38, 0.92, 0.004);
+    audio.playFilteredNoise(t + 0.046, 0.24, 1150, 75, 'lowpass', 0.71);
+  }),
   ultraRise: cue('双臂聚光', (audio, t) => {
     audio.playTone(t, 0.46, 'triangle', 238, 1790, 0.26, 0.08);
     audio.playTone(t + 0.06, 0.42, 'sine', 472, 1990, 0.22, 0.08);

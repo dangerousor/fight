@@ -20,6 +20,7 @@ export type FighterSpriteSet = Record<FighterAnimKey, SpriteAnimation>;
 const ANIM_SPECS: Record<FighterAnimKey, { count: number; ticks: number; loop: boolean }> = {
   idle: { count: 6, ticks: 8, loop: true },
   run: { count: 4, ticks: 5, loop: true },
+  plant: { count: 1, ticks: 4, loop: false },
   jump: { count: 2, ticks: 8, loop: false },
   fall: { count: 2, ticks: 8, loop: true },
   block: { count: 2, ticks: 8, loop: true },
@@ -144,11 +145,18 @@ export class SpriteBank {
         const pose = move.track[poseIndex(move.track, stateFrame)][1];
         return this.getPoseFrame(config, pose, useAltPalette, isBurst && (move.id !== 'burst' || stateFrame >= 4));
       }
+      const footwork = form.footwork;
+      if (anim === 'plant' && footwork) return this.getPoseFrame(config, footwork.plant, useAltPalette, isBurst);
       if (!(anim in form.stances)) throw new Error(`${config.name}: missing stance ${anim}`);
       const frames = form.stances[anim as keyof Stances];
       const { ticks, loop } = ANIM_SPECS[anim];
-      const index = Math.floor(stateFrame / ticks);
-      const pose = frames[loop ? index % frames.length : Math.min(index, frames.length - 1)];
+      const stride = footwork && (anim === 'dash' || anim === 'run');
+      const elapsed = stride ? Math.max(0, stateFrame - 1) : stateFrame;
+      const duration = anim === 'run' && footwork ? footwork.runTicks :
+        anim === 'dash' && footwork ? footwork.dash.length / frames.length : ticks;
+      const index = Math.floor(elapsed / duration);
+      const repeat = loop && !(footwork && (anim === 'dash' || anim === 'fall'));
+      const pose = frames[repeat ? index % frames.length : Math.min(index, frames.length - 1)];
       return this.getPoseFrame(config, pose, useAltPalette, isBurst);
     }
     const set = this.getFighterSet(config, useAltPalette, isBurst);

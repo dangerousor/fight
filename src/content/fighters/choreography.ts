@@ -1,14 +1,24 @@
 import { contactLine, poseIndex } from '../../engine/poses';
-import { LIGHT_CHAIN } from '../../engine/types';
 import type {
-  FighterConfig, FighterForm, FighterPose, HitboxSpec, Joint, MoveDef, MoveId, PoseTrack, ProjectileSpawnSpec, SfxId,
-  SoundCue, Stances, StrikePart,
+  FighterConfig, FighterForm, FighterPose, Footwork, HitboxSpec, Joint, MoveDef, MoveId, PoseTrack, ProjectileSpawnSpec, SfxId,
+  SoundCue, Stances, StrikePart, VelocityEvent,
 } from '../../engine/types';
+
+interface Beat {
+  steps: VelocityEvent[];
+  push: number;
+  /** Delay to the timed link window. A confirmed hit can still chain immediately. */
+  link?: number;
+  recovery?: number;
+  sound?: SfxId;
+}
 
 export interface Choreography {
   stances: Stances;
+  footwork: Footwork;
   actions: Record<Exclude<MoveId, 'burst'>, PoseTrack>;
   comboStops: readonly [number, number, number, number, number];
+  beats: readonly [Beat, Beat, Beat, Beat, Beat & { lift: number }];
   strikeSounds?: { swing: SfxId; hit: SfxId; finish: SfxId };
 }
 
@@ -40,8 +50,17 @@ const swings: Record<StrikePart, SfxId> = {
 };
 const impacts: Record<StrikePart, SfxId> = {
   edge: 'bladeHit', shortEdge: 'shortHit', weapon: 'shortHit', chakra: 'spiralHit',
-  hand: 'palmHit', offHand: 'palmHit', frontFoot: 'palmHit',
+  hand: 'palmHit', offHand: 'palmHit', frontFoot: 'kickHit',
 };
+
+function strikeSound(hit: HitboxSpec, part: StrikePart, finish: boolean, sounds: Choreography['strikeSounds']): SfxId {
+  if (hit.sfx !== 'hitLight' && hit.sfx !== 'hitHeavy') return hit.sfx;
+  if (hit.echo && part !== 'chakra') return 'echoHit';
+  if (part === 'frontFoot') return finish || hit.knockdown ? 'kickFinish' : 'kickHit';
+  if (sounds) return finish || hit.knockdown ? sounds.finish : sounds.hit;
+  if (!finish) return impacts[part];
+  return part === 'hand' || part === 'offHand' ? 'palmFinish' : 'bladeFinish';
+}
 
 function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack, sounds: Choreography['strikeSounds']): HitboxSpec {
   const track = hit.echo?.track ?? actor;
@@ -63,15 +82,12 @@ function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack, sounds: 
   let next = index + 1;
   while (part === 'chakra' && next < track.length && track[next][1].chakra === pose.chakra) next++;
   const endFrame = Math.min(hit.endFrame, (track[next]?.[0] ?? move.totalFrames) - 1);
-  let sound = hit.echo?.drop ? hit.sfx : hit.echo && part !== 'chakra' ? 'echoHit' : impacts[part];
-  if (move.id === 'light5') sound = blade ? 'bladeFinish' : 'palmFinish';
-  if (sounds) sound = move.id === 'light5' || hit.knockdown ? sounds.finish : sounds.hit;
   const short = (part === 'shortEdge' || part === 'weapon') && !hit.echo && move.id !== 'light5';
   return {
     ...hit, endFrame,
     offsetX: (a[0] + b[0]) / 2, offsetY: (a[1] + b[1]) / 2,
     width: Math.abs(b[0] - a[0]) + 2 * radius, height: Math.abs(b[1] - a[1]) + 2 * radius,
-    sfx: sound,
+    sfx: strikeSound(hit, part, move.id === 'light5', sounds),
     impact: hit.impact ?? (part === 'chakra' ? 'spiralBurst' : blade && !hit.echo ? 'edgeSpark' : 'palmSpark'),
     sparkColor: part === 'chakra' ? '#49caff' : short ? '#d4edff' : hit.sparkColor,
   };
@@ -91,7 +107,9 @@ function score(move: MoveDef, track: PoseTrack, staging: Staging, sounds: Choreo
   const charge = staging.prepare?.(track);
   if (charge) sfxEvents.push(charge);
   for (const [frame, , part] of track) {
-    if (part) sfxEvents.push({ frame: Math.max(1, frame - (part === 'edge' ? 2 : 1)), sfx: sounds?.swing ?? swings[part] });
+    if (!part) continue;
+    const sfx = part === 'frontFoot' ? swings.frontFoot : sounds?.swing ?? swings[part];
+    sfxEvents.push({ frame: Math.max(1, frame - (part === 'edge' ? 2 : 1)), sfx });
   }
   const projectiles = move.projectiles?.map((shot) => {
     const launch = staging.launch(move, shot, track[poseIndex(track, shot.frame)], sfxEvents);
@@ -107,10 +125,17 @@ function score(move: MoveDef, track: PoseTrack, staging: Staging, sounds: Choreo
 export function choreograph(config: FighterConfig, normal: Choreography, awake: Choreography, staging: Staging): FighterConfig {
   function apply(form: FighterForm, art: Choreography) {
     form.stances = art.stances;
+    const { runTicks, dash } = art.footwork;
+    if (!Number.isInteger(runTicks) || runTicks < 1 || !dash.length || dash.length !== config.dashFrames - 1 ||
+        dash.some(weight => !Number.isFinite(weight) || weight <= 0)) {
+      throw new Error(`${config.name}：步频或瞬步帧数无效`);
+    }
+    // Redistribute the original travel over the active ticks, excluding the exit brake.
+    const average = dash.reduce((sum, weight) => sum + weight, 0) / dash.length;
+    form.footwork = { ...art.footwork, dash: dash.map(weight => weight / average) };
     for (const id of Object.keys(art.actions) as Array<keyof Choreography['actions']>) {
       form.moves[id] = score(form.moves[id], art.actions[id], staging, art.strikeSounds);
     }
-    LIGHT_CHAIN.forEach((id, i) => { form.moves[id].hitboxes[0].hitstop = art.comboStops[i]; });
   }
   apply(config, normal);
   apply(config.awakened, awake);

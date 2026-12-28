@@ -1,8 +1,9 @@
 import {
-  BURST_FRAMES, ENERGY_PER_BAR, MAX_ENERGY, type FighterAnimKey, type FighterConfig,
+  BURST_FRAMES, ENERGY_PER_BAR, LIGHT_CHAIN, MAX_ENERGY, type FighterAnimKey, type FighterConfig,
   type FighterForm, type FighterPalette, type HitboxSpec, type MoveDef, type ProjectileKind,
   type ProjectileSpawnSpec, type VelocityEvent, type WaveFollow,
 } from '../../engine/types';
+import { choreograph, type Choreography, type Staging } from './choreography';
 import { comboLinks } from './links';
 
 export function hit(frame: number, reach: number, damage: number, details: Partial<HitboxSpec> = {}): HitboxSpec {
@@ -54,13 +55,23 @@ type Chain = {
   lights: [string, string, string, string, string];
   reach: number;
   stride: number;
-  startup: number;
   power: number;
   color: string;
 } & ({ projectile: ProjectileKind; speed: number } | { routes: Record<WaveFollow, Technique> });
 
-export function form(kind: 'normal' | 'awakened', chain: Chain, techniques: Record<TechniqueId, Technique>): FighterForm {
-  const { name, lights, reach, stride, startup, power, color } = chain;
+// Damage and meter rewards stay independent of how each fighter moves through the string.
+const normalRules = [
+  { bonus: 0, recovery: 12, active: 5 },
+  { bonus: 4, recovery: 14, active: 5 },
+  { bonus: 8, recovery: 16, active: 5 },
+  { bonus: 2, recovery: 13, active: 6, hit: { id: 'fourth', hitstun: 21, energyGainAttacker: 9, energyGainDefender: 7 } },
+  { bonus: 32, recovery: 21, active: 7, hit: {
+    id: 'finish', knockdown: true, hitstun: 28, blockstun: 15, energyGainAttacker: 15, energyGainDefender: 11,
+  } },
+];
+
+export function form(kind: 'normal' | 'awakened', art: Choreography, chain: Chain, techniques: Record<TechniqueId, Technique>) {
+  const { name, lights, reach, stride, power, color } = chain;
   const routes = 'routes' in chain ? chain.routes : undefined;
   function branch(id: WaveFollow, animation: FighterAnimKey, move: Technique): MoveDef {
     return {
@@ -69,8 +80,7 @@ export function form(kind: 'normal' | 'awakened', chain: Chain, techniques: Reco
     };
   }
   const links = comboLinks({
-    color, glow: '#fff', impact: 'hitSpark',
-    reach: reach - 42, stride, fourth: power + 2, fifth: power + 32,
+    color, glow: '#fff', reach: reach - 42, stride,
     ...('routes' in chain ? { routes: {
       waveRise: branch('waveRise', 'waveRise', chain.routes.waveRise),
       waveSkim: branch('waveSkim', 'waveSkim', chain.routes.waveSkim),
@@ -78,21 +88,31 @@ export function form(kind: 'normal' | 'awakened', chain: Chain, techniques: Reco
       waveRetreat: branch('waveRetreat', 'retreat', chain.routes.waveRetreat),
     } } : { projectile: chain.projectile, speed: chain.speed }),
     names: {
-      light4: lights[3], light5: lights[4], drive: `${name}双击`, cross: `${name}绕背`,
+      drive: `${name}双击`, cross: `${name}绕背`,
       airFollow: `${name}追空`, airSpike: `${name}坠击`, waveRise: `${name}斜升`, waveSkim: `${name}扫地`,
       waveRush: `${name}破阵`, waveRetreat: `${name}回撤`,
     },
   });
 
-  function light(id: 'light1' | 'light2' | 'light3', index: number, nextComboMove: MoveDef['nextComboMove']): MoveDef {
-    const frame = startup + index;
+  function light(index: 0 | 1 | 2 | 3 | 4): MoveDef {
+    const id = LIGHT_CHAIN[index];
+    const strikes = art.actions[id].filter(([, , part]) => part);
+    if (strikes.length !== 1) throw new Error(`${name} · ${lights[index]}：普攻必须有一个发力点`);
+    const frame = strikes[0][0];
+    const beat = art.beats[index];
+    const finish = id === 'light5';
+    const rule = normalRules[index];
+    const totalFrames = frame + (beat.recovery ?? rule.recovery);
     return {
-      id, displayName: lights[index], animation: id, groundOnly: true, totalFrames: frame + 12 + index * 2,
-      energyCost: 0, cancelStart: frame + 2, cancelEnd: frame + 11 + index * 2, nextComboMove,
-      velocityEvents: [step(2, 2.6 + stride + index * 1.3)],
-      sfxEvents: [{ frame: frame - 1, sfx: index === 2 ? 'swingHeavy' : 'swingLight' }],
-      hitboxes: [hit(frame, reach + index * 2, power + index * 4, {
-        offsetY: [-27, -21, -29][index], knockbackX: 1.8 + index * 0.3, sparkColor: color,
+      id, displayName: lights[index], animation: id, groundOnly: true, totalFrames,
+      energyCost: 0, cancelStart: finish ? undefined : frame + (beat.link ?? 2),
+      cancelEnd: finish ? frame + 11 : totalFrames - (id === 'light4' ? 2 : 1),
+      nextComboMove: finish ? undefined : LIGHT_CHAIN[index + 1],
+      velocityEvents: beat.steps,
+      hitboxes: [hit(frame, reach, power + rule.bonus, {
+        ...rule.hit, endFrame: frame + rule.active - 1, hitstop: art.comboStops[index],
+        knockbackX: beat.push, knockbackY: 'lift' in beat ? beat.lift : 0,
+        sparkColor: color, ...(beat.sound && { sfx: beat.sound }),
       })],
     };
   }
@@ -115,12 +135,10 @@ export function form(kind: 'normal' | 'awakened', chain: Chain, techniques: Reco
     };
   }
 
-  return {
+  const config: FighterForm = {
     moves: {
       ...links,
-      light1: light('light1', 0, 'light2'),
-      light2: light('light2', 1, 'light3'),
-      light3: light('light3', 2, 'light4'),
+      light1: light(0), light2: light(1), light3: light(2), light4: light(3), light5: light(4),
       upAttack: {
         id: 'upAttack', displayName: `${name}挑空`, animation: 'upAttack', groundOnly: true, energyCost: 0,
         totalFrames: 25, invulnStart: 2, invulnEnd: 7, cancelStart: 9, cancelEnd: 21,
@@ -170,6 +188,7 @@ export function form(kind: 'normal' | 'awakened', chain: Chain, techniques: Reco
       superUp: techniques.superUp.tip, superDown: techniques.superDown.tip,
     },
   };
+  return { config, art };
 }
 
 function burst(displayName: string, palette: FighterPalette): MoveDef {
@@ -191,11 +210,11 @@ function burst(displayName: string, palette: FighterPalette): MoveDef {
 
 export function fighter(
   profile: Omit<FighterConfig, 'moves' | 'moveListSummary' | 'awakened'>,
-  normal: FighterForm, awakened: FighterForm, title: string, tip: string
+  normal: ReturnType<typeof form>, awakened: ReturnType<typeof form>, title: string, tip: string, staging: Staging
 ): FighterConfig {
-  return {
-    ...profile, awakened,
-    moves: { ...normal.moves, burst: burst(title, profile.burstPalette) },
-    moveListSummary: { ...normal.moveListSummary, burst: tip },
-  };
+  return choreograph({
+    ...profile, awakened: awakened.config,
+    moves: { ...normal.config.moves, burst: burst(title, profile.burstPalette) },
+    moveListSummary: { ...normal.config.moveListSummary, burst: tip },
+  }, normal.art, awakened.art, staging);
 }

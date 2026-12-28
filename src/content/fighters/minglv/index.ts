@@ -1,5 +1,4 @@
 import type { FighterPalette, HitboxSpec } from '../../../engine/types';
-import { choreograph } from '../choreography';
 import { fighter, form, hit, skill, step } from '../kit';
 import { art } from './art';
 import { choreography, DRAGON_CUTS, FALL_CUT, staging } from './frames';
@@ -21,8 +20,8 @@ function flame(frame: number, damage: number, details: Partial<HitboxSpec> = {})
   return hit(frame, 55, damage, { impact: 'ember', sparkColor: fire, ...details });
 }
 
-const stream = form('normal', {
-  name: '水呼', tip: '短切、扫膝、上挑、平刺，顺势斩落', reach: 51, stride: 0.1, startup: 4, power: 33,
+const stream = form('normal', choreography(false), {
+  name: '水呼', tip: '压低滑步，短切顺势扫膝，返撩接平刺后转身斩落', reach: 51, stride: 0.1, power: 33,
   lights: ['起刀', '低切', '返撩', '突刺', '斩落'], color: water,
   routes: {
     waveRise: skill('流流舞·翻浪', '逆手上挑，衔接空中追打', 24, {
@@ -84,8 +83,8 @@ const stream = form('normal', {
   }),
 });
 
-const kagura = form('awakened', {
-  name: '神乐', tip: '压低重心快切，反握回转，双手重劈', reach: 50, stride: 1.1, startup: 3, power: 31,
+const kagura = form('awakened', choreography(true), {
+  name: '神乐', tip: '蹬步快切，转腰回锋，斜切上撩后反拧重劈', reach: 50, stride: 1.1, power: 31,
   lights: ['踏火', '回锋', '斜切', '撩刀', '断火'], color: fire,
   routes: {
     waveRise: skill('红镜·挑灯', '长弧上斩，击向空中', 23, {
@@ -142,13 +141,13 @@ const kagura = form('awakened', {
   }),
 });
 
-export const MINGLV_CONFIG = choreograph(fighter({
+export const MINGLV_CONFIG = fighter({
   id: 'minglv', name: '鸣律', title: '灶门炭治郎', theme: 'water',
   archetype: '水之呼吸 · 火之神神乐', description: '日轮刀顺步连斩，蓄势跃起后落刀。换用火之神神乐后沉腰回身、疾冲一闪。',
   maxHp: 990, walkSpeed: 3.35, jumpVelocity: -11.1, doubleJumpVelocity: -9.5,
   dashSpeed: 10, dashFrames: 10, hurtboxWidth: 25, hurtboxHeight: 48,
   paletteP1, paletteP2: { ...paletteP1, outfitPrimary: '#52bafa', outfitShadow: '#274c9a', accent: '#9275d3' },
   burstPalette: { ...paletteP1, hairHighlight: '#df5239', auraPrimary: fire, auraSecondary: '#fff670' },
-}, stream, kagura, '火之神神乐', '改用日轮刀的旋身斩与爆发步法'), choreography(false), choreography(true), staging);
+}, stream, kagura, '火之神神乐', '改用日轮刀的旋身斩与爆发步法', staging);
 
 export const MINGLV = { config: MINGLV_CONFIG, art, sounds };

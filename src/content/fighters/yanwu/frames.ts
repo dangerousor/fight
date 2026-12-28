@@ -1,5 +1,6 @@
 import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE } from '../../../engine/finishers';
 import { body, handLaunch, recoil, type Choreography, type Staging } from '../choreography';
+import { step } from '../kit';
 
 const guard = body([-2, -18], [1, -32], [14, -1], [-15, -1], [9, -32], [17, -26]);
 const stand = body([0, -19], [-1, -33], [12, -1], [-12, -1], [-10, -18], [10, -19], 4);
@@ -31,63 +32,114 @@ const cast = body([4, -16], [12, -26], [13, -6], [-14, -9], [23, -13], [18, -18]
 const gather = body([0, -21], [-2, -36], [12, -1], [-13, -1], [-11, -54], [10, -54], 5, 'palm');
 const raise = body([-3, -19], [-7, -34], [15, -1], [-17, -1], [-19, -52], [0, -55], 11, 'palm');
 const hurt = recoil(body([-2, -17], [-11, -30], [14, -2], [-10, -1], [-19, -20], [8, -28], -7));
+const plant = body([-2, -11], [6, -24], [17, -1], [-15, -1], [-6, -19], [18, -24], 9);
+const bounce = body([-1, -21], [3, -35], [12, -5], [-10, -2], [10, -36], [18, -28], 6);
+const spring = body([1, -20], [8, -33], [16, -5], [-12, -12], [-4, -30], [18, -34], 10);
+const dart = body([1, -14], [15, -20], [-9, -3], [-21, -9], [-5, -18], [21, -26], 18);
+const skid = body([2, -14], [-4, -27], [20, -1], [-11, -2], [8, -31], [-12, -19], 14);
+const chamber = { ...body([1, -20], [-4, -33], [9, -13], [-5, -1], [4, -35], [12, -26], 5), frontKnee: [15, -26] as const };
+const snap = body([2, -20], [-2, -34], [30, -17], [-5, -1], [7, -31], [-13, -24], 7);
+const twist = body([-2, -16], [0, -30], [11, -2], [-12, -1], [-14, -27], [17, -33], 9);
+const cross = body([6, -16], [15, -27], [20, -1], [-15, -3], [38, -27], [9, -35], 14);
+const liver = { ...body([4, -13], [12, -24], [19, -1], [-14, -1], [29, -18], [16, -34], 8), elbow: [16, -12] as const };
+const turn = body([0, -17], [8, -28], [-10, -12], [5, -1], [19, -20], [-11, -33], 15);
+const coil = { ...body([1, -22], [-8, -32], [5, -23], [-3, -1], [-19, -26], [11, -36], 18), frontKnee: [14, -33] as const };
+const roundhouse = body([4, -22], [-10, -30], [33, -39], [-4, -1], [-23, -17], [1, -36], 17);
+const follow = body([3, -20], [-9, -27], [33, -25], [-6, -1], [-20, -14], [4, -32], -8);
+const thrust = body([6, -18], [-7, -28], [39, -28], [-13, -8], [-18, -23], [8, -31], 16);
+const climb = body([5, -23], [10, -38], [12, -17], [-8, -2], [24, -51], [-4, -25], 17);
+const castBack = body([-3, -12], [-12, -25], [17, -1], [-17, -1], [-23, -19], [-15, -14], 14, 'palm');
+const braceWave = { ...push, hip: [2, -13] as const, shoulder: [9, -26] as const, backFoot: [-21, -1] as const, wind: 21 };
 
 export function choreography(golden: boolean): Choreography {
   const ready = golden ? stand : guard;
   const exhale = { ...ready, shoulder: [ready.shoulder[0], ready.shoulder[1] + 1] as const, wind: 3 };
-  const run = body([0, -17], [9, -28], [15, -1], [-15, -7], [-7, -21], [18, -33], 12);
   return {
-    comboStops: golden ? [3, 3, 5, 4, 10] : [4, 5, 6, 4, 9],
+    comboStops: golden ? [3, 3, 5, 2, 11] : [3, 3, 5, 4, 11],
+    beats: golden ? [
+      { steps: [step(1, 5.9), step(3, 0.8)], push: 2, link: 1 },
+      { steps: [step(1, 3.6), step(2, 6.5), step(4, 0)], push: 1.6, sound: 'bodyBlow' },
+      { steps: [step(2, 2), step(4, 6.5), step(6, 0.8)], push: 3 },
+      { steps: [step(1, 6.8), step(3, 1)], push: 1.5, link: 1 },
+      { steps: [step(2, 2.8), step(6, 6), step(8, 0.6)], push: 4.5, lift: -9.1, sound: 'risingBlow' },
+    ] : [
+      { steps: [step(2, 4.8), step(4, 0.6)], push: 1.6, link: 1 },
+      { steps: [step(2, 4.5), step(5, 0)], push: 2.4 },
+      { steps: [step(1, 2.2), step(3, 6), step(4, 0.6)], push: 2.2, sound: 'bodyBlow', recovery: 17 },
+      { steps: [step(2, 3.6), step(5, 4.4), step(6, 0)], push: 1.7, sound: 'bodyBlow' },
+      { steps: [step(3, 2.9), step(6, 6.6), step(9, 0)], push: 6.2, lift: -7.7 },
+    ],
+    footwork: {
+      runTicks: golden ? 2 : 3, plant,
+      dash: golden ? [1, 1.8, 1.9, 1.5, 1.1, 0.9, 0.7, 0.5, 0.4, 0.3] : [0.45, 0.75, 1.25, 1.5, 1.5, 1.45, 1.2, 0.95, 0.6, 0.35],
+    },
     stances: {
       idle: [ready, exhale, { ...exhale, wind: 5 }, ready],
-      run: [run, { ...run, frontFoot: [4, -1], backFoot: [-6, -11] },
-        { ...run, frontFoot: [-17, -7], backFoot: [15, -1], hand: [18, -33], offHand: [-5, -21] }, jump],
-      jump: [jump, spin], fall: [jump, low], block: [brace], dash: [load, fly],
-      hurt: [hurt, recoil(load)], knockdown: [hurt, recoil(guard, true)], victory: [repel, gather, guard],
+      run: golden ? [low, dart, { ...dart, frontFoot: [-15, -8], backFoot: [-7, -2], wind: 21 },
+        body([2, -14], [14, -21], [-13, -10], [13, -1], [19, -27], [-5, -18], 16), spring, plant]
+        : [low, { ...bounce, frontFoot: [4, -1], backFoot: [-6, -10] }, spring,
+          { ...guard, frontFoot: [-15, -5], backFoot: [13, -1], hand: [17, -27], offHand: [8, -34] },
+          { ...bounce, frontFoot: [-9, -11], backFoot: [4, -1] }, { ...spring, frontFoot: [10, -6], backFoot: [-12, -4] }],
+      jump: [spring, jump, { ...chamber, backFoot: [-13, -9] }], fall: [jump, { ...low, frontFoot: [14, -7] }],
+      block: [brace, { ...brace, hip: [-5, -15] }], dash: golden ? [low, dart, fly, dart, skid] : [load, spring, dart, fly, skid],
+      hurt: [hurt, recoil(load)], knockdown: [recoil(body([-2, -20], [-15, -28], [17, -10], [1, -3], [-24, -11], [4, -36], -13)),
+        recoil(guard, true)], victory: [repel, gather, guard],
     },
     actions: {
-      light1: golden ? [[1, low], [3, lunge, 'hand'], [7, guard], [12, low]] : [[1, load], [3, guard], [4, jab, 'offHand'], [9, guard]],
-      light2: golden ? [[1, guard], [4, hook, 'hand'], [9, spin], [13, low]] : [[1, guard], [3, spin], [5, kick, 'frontFoot'], [10, spin], [15, low]],
-      light3: golden ? [[1, low], [3, spin], [5, kick, 'frontFoot'], [10, spin], [15, low]] : [[1, spin], [4, load], [6, lunge, 'hand'], [11, hook], [18, guard]],
-      light4: [[1, low], [3, load], [5, golden ? jab : hook, golden ? 'offHand' : 'hand'], [10, guard], [15, ready]],
-      light5: golden ? [[1, load], [4, low], [7, upper, 'hand'], [14, jump], [21, low]] : [[1, low], [4, spin], [7, kick, 'frontFoot'], [14, heel], [20, guard]],
-      drive: [[1, load], [4, hook, 'hand'], [7, low], [9, jab, 'offHand'], [14, guard], [20, ready]],
-      cross: [[1, low], [3, spin], [6, kick, 'frontFoot'], [12, spin], [17, ready]],
-      upAttack: [[1, guard], [3, low], [5, scoop, 'hand'], [9, upper], [14, jump], [19, spin]],
-      downAttack: [[1, ready], [4, high], [7, kick], [9, heel, 'frontFoot'], [14, sweep], [21, ready]],
-      airAttack: [[1, jump], [4, dive, 'frontFoot'], [10, spin], [15, jump]],
-      airFollow: [[1, spin], [4, fly, 'hand'], [11, jump], [15, brace]],
-      airSpike: [[1, brace], [3, hammer, 'hand'], [11, dive], [16, low]],
-      waveRise: [[1, load], [4, { ...orb, hand: [22, -18] }], [8, upper], [13, guard], [18, ready]],
-      waveSkim: [[1, guard], [3, low], [5, down], [11, sweep], [17, low], [22, ready]],
-      waveRush: [[1, low], [3, fly], [5, lunge, 'hand'], [16, hook], [21, ready]],
+      light1: golden ? [[1, low], [2, twist], [3, lunge, 'hand'], [6, low], [11, stand]]
+        : [[1, guard], [2, load], [3, twist], [4, jab, 'offHand'], [7, guard], [11, bounce], [14, guard]],
+      light2: golden ? [[1, low], [2, load], [4, liver, 'hand'], [7, plant], [11, low], [16, stand]]
+        : [[1, guard], [2, spin], [3, chamber], [5, snap, 'frontFoot'], [8, chamber], [10, low], [15, guard]],
+      light3: golden ? [[1, plant], [3, turn], [4, coil], [6, thrust, 'frontFoot'], [10, spin], [14, plant], [19, stand]]
+        : [[1, chamber], [2, twist], [3, low], [4, cross, 'hand'], [8, lunge], [11, plant], [15, guard]],
+      light4: golden ? [[1, spin], [2, twist], [3, jab, 'offHand'], [7, low], [13, stand]]
+        : [[1, lunge], [2, plant], [4, load], [5, twist], [6, liver, 'hand'], [10, hook], [13, low], [17, guard]],
+      light5: golden ? [[1, twist], [2, low], [4, plant], [6, scoop], [7, upper], [8, climb, 'hand'], [13, spring], [18, plant], [25, stand]]
+        : [[1, plant], [3, twist], [5, turn], [7, coil], [9, roundhouse, 'frontFoot'], [13, follow], [16, turn], [20, plant], [25, guard]],
+      drive: [[1, golden ? dart : load], [3, plant], [4, hook, 'hand'], [7, twist], [9, jab, 'offHand'], [14, low], [19, ready]],
+      cross: [[1, plant], [3, turn], [5, coil], [6, kick, 'frontFoot'], [12, follow], [15, chamber], [18, ready]],
+      upAttack: [[1, guard], [2, plant], [4, low], [5, scoop, 'hand'], [9, upper], [12, climb], [16, jump], [21, spin]],
+      downAttack: [[1, ready], [2, chamber], [4, high], [7, kick], [9, heel, 'frontFoot'], [14, sweep], [18, plant], [23, ready]],
+      airAttack: [[1, jump], [2, chamber], [4, dive, 'frontFoot'], [10, spin], [15, spring]],
+      airFollow: [[1, spin], [3, dart], [4, fly, 'hand'], [11, jump], [15, brace]],
+      airSpike: [[1, brace], [2, gather], [3, hammer, 'hand'], [11, dive], [16, plant]],
+      waveRise: [[1, load], [2, aim], [4, { ...orb, hand: [22, -18] }], [7, scoop], [10, upper], [15, guard], [19, ready]],
+      waveSkim: [[1, guard], [2, aim], [3, plant], [5, down], [11, sweep], [17, low], [22, ready]],
+      waveRush: [[1, low], [2, dart], [3, fly], [5, lunge, 'hand'], [16, cross], [18, skid], [23, ready]],
       waveRetreat: [[1, brace], [4, { ...orb, hand: [23, -36] }], [7, low], [10, { ...other, offHand: [21, -14] }, 'offHand'], [16, load], [23, ready]],
-      specialNeutral: golden ? [[1, low], [3, aim], [5, orb], [8, load], [11, other, 'offHand'], [16, low], [22, guard]]
-        : [[1, guard], [4, load], [7, aim], [10, orb], [15, other], [20, guard]],
-      specialForward: golden ? [[1, low], [4, jab, 'offHand'], [7, aim], [10, push, 'hand'], [16, low], [21, guard]]
-        : [[1, load], [3, low], [5, lunge, 'hand'], [12, hook], [19, guard]],
-      specialBack: golden ? [[1, brace], [3, aim], [7, orb], [12, guard], [20, low]]
-        : [[1, guard], [3, brace], [7, spin], [10, sweep, 'frontFoot'], [17, heel], [22, low], [26, guard]],
-      specialUp: golden ? [[1, load], [4, upper, 'hand'], [8, spin], [10, high, 'frontFoot'], [15, kick], [22, jump]]
-        : [[1, load], [3, low], [6, lunge, 'hand'], [10, hook], [12, upper, 'hand'], [17, spin], [22, guard]],
-      specialDown: golden ? [[1, spin], [5, high], [9, kick], [11, heel, 'frontFoot'], [17, sweep], [26, low]]
-        : [[1, low], [4, brace], [7, repel], [15, low], [22, guard]],
-      specialMotion: golden ? [[1, low], [4, load], [6, jab, 'offHand'], [8, guard], [10, hook, 'hand'], [14, aim], [17, push, 'hand'], [23, low], [29, guard]]
-        : [[1, low], [4, aim], [8, charge], [11, low], [12, push, 'hand'], [20, lunge], [28, low], [33, guard]],
-      airSpecial: golden ? [[1, jump], [4, cast], [6, spin], [8, cast], [15, jump]] : [[1, jump], [4, aim], [7, cast], [12, spin], [17, jump]],
-      super1: golden ? [[1, low], [3, aim], [6, charge], [10, aim], [12, push], [36, orb], [41, low]]
-        : [[1, guard], [3, aim], [6, charge], [12, { ...charge, wind: 16 }], [14, aim], [15, push], [44, orb], [50, guard]],
-      superUp: golden ? [[1, low], [3, load], [6, scoop, 'hand'], [9, upper], [11, spin], [12, brace], [16, dive, 'frontFoot'], [24, heel], [33, low]]
-        : [[1, low], [3, aim], [7, charge], [BLINK_FRAME, aim], [16, push], [20, push], [24, push], [28, push], [35, orb], [41, low], [46, guard]],
-      superDown: golden ? [[1, low], [3, jump], [6, aim], [10, charge], [14, aim], [16, cast], [20, cast], [24, cast], [32, spin], [40, low]]
-        : [[1, low], [3, repel], [6, gather], [18, { ...gather, wind: 10 }], [24, raise], [CORE_RELEASE, push],
-          [33, down], [40, low], [CORE_IMPACT, brace], [CORE_IMPACT + 7, repel], [65, low], [74, guard]],
+      specialNeutral: golden ? [[1, low], [3, aim], [5, orb], [7, twist], [9, load], [11, other, 'offHand'], [14, brace], [19, low], [23, stand]]
+        : [[1, guard], [3, twist], [6, aim], [9, low], [10, orb], [13, { ...orb, shoulder: [3, -31], hand: [24, -33] }], [17, brace], [21, guard]],
+      specialForward: golden ? [[1, plant], [3, twist], [4, jab, 'offHand'], [7, castBack], [9, aim], [10, push, 'hand'], [15, braceWave], [18, low], [23, stand]]
+        : [[1, load], [2, plant], [3, dart], [4, twist], [5, lunge, 'hand'], [12, cross], [14, hook], [18, skid], [21, guard]],
+      specialBack: golden ? [[1, brace], [3, skid], [5, aim], [7, orb], [11, brace], [16, low], [23, stand]]
+        : [[1, guard], [3, brace], [6, turn], [8, spin], [10, sweep, 'frontFoot'], [17, heel], [20, plant], [26, guard]],
+      specialUp: golden ? [[1, plant], [3, scoop], [4, upper, 'hand'], [8, coil], [10, high, 'frontFoot'], [15, kick], [19, chamber], [23, jump]]
+        : [[1, load], [3, low], [5, twist], [6, lunge, 'hand'], [10, hook], [12, upper, 'hand'], [17, climb], [20, spin], [24, guard]],
+      specialDown: golden ? [[1, spin], [3, coil], [5, high], [9, kick], [11, heel, 'frontFoot'], [17, sweep], [22, plant], [27, low]]
+        : [[1, low], [3, plant], [4, brace], [7, repel], [12, skid], [16, low], [22, guard]],
+      specialMotion: golden ? [[1, low], [4, load], [6, jab, 'offHand'], [8, twist], [10, hook, 'hand'], [14, castBack],
+        [16, aim], [17, push, 'hand'], [22, braceWave], [25, low], [29, guard]]
+        : [[1, low], [4, aim], [8, castBack], [10, charge], [11, low], [12, push, 'hand'], [18, braceWave], [22, lunge], [28, low], [33, guard]],
+      airSpecial: golden ? [[1, spring], [3, aim], [4, cast], [6, spin], [8, cast], [12, brace], [16, jump]]
+        : [[1, jump], [4, aim], [6, spin], [7, cast], [11, brace], [14, spin], [17, jump]],
+      super1: golden ? [[1, low], [3, aim], [5, charge], [8, castBack], [11, aim], [12, push], [15, braceWave], [21, push],
+        [27, braceWave], [35, push], [38, orb], [42, low], [45, stand]]
+        : [[1, guard], [3, aim], [6, charge], [10, castBack], [13, charge], [14, aim], [15, push], [18, braceWave],
+          [25, push], [30, braceWave], [38, push], [44, orb], [47, plant], [52, guard]],
+      superUp: golden ? [[1, plant], [3, load], [6, scoop, 'hand'], [9, climb], [11, spin], [12, brace], [14, chamber],
+        [16, dive, 'frontFoot'], [24, heel], [29, plant], [36, low]]
+        : [[1, low], [3, aim], [7, charge], [10, castBack], [BLINK_FRAME, aim], [16, push], [20, braceWave], [24, push],
+          [28, braceWave], [35, orb], [41, low], [46, guard]],
+      superDown: golden ? [[1, plant], [3, spring], [6, aim], [10, charge], [14, aim], [16, cast], [19, brace],
+        [20, cast], [23, spin], [24, cast], [29, brace], [34, jump], [40, low]]
+        : [[1, plant], [3, repel], [6, gather], [18, { ...gather, wind: 10 }], [24, raise], [CORE_RELEASE, push],
+          [31, braceWave], [34, down], [40, low], [CORE_IMPACT, brace], [CORE_IMPACT + 7, repel], [65, plant], [74, guard]],
     },
   };
 }
 
 export const staging: Staging = {
-  burst: [[1, load], [4, repel], [10, { ...repel, wind: 18 }], [18, brace], [25, low], [31, stand]],
+  burst: [[1, load], [3, plant], [4, repel], [10, { ...repel, wind: 18 }], [16, brace], [21, skid], [26, low], [31, stand]],
   burstSound: 'superSaiyan',
   launch(move, shot, key) {
     const start = handLaunch(move, shot, key);

@@ -1,6 +1,12 @@
 import { cue, type SoundBank } from '../../../engine/sound';
 
 export const sounds: SoundBank = {
+  risingBlow: cue('冲天拳收尾', (audio, t) => {
+    audio.playTone(t, 0.19, 'triangle', 270, 46, 0.94, 0.001);
+    audio.playFilteredNoise(t, 0.08, 3500, 430, 'lowpass', 0.92, 0.002);
+    audio.playTone(t + 0.014, 0.28, 'sine', 131, 35, 0.77);
+    audio.playFilteredNoise(t + 0.048, 0.16, 690, 3900, 'bandpass', 0.38);
+  }),
   kiFocus: cue('双掌聚气', (audio, t) => {
     audio.playTone(t, 0.48, 'sine', 180, 930, 0.28, 0.09);
     audio.playFilteredNoise(t, 0.39, 620, 4700, 'bandpass', 0.46, 0.12);

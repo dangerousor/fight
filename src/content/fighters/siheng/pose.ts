@@ -69,7 +69,10 @@ function arm(g: FighterInk, p: FighterPalette, pose: FighterPose, near: boolean)
   grip(g, p, hand, pose);
   if (!near) return;
   const [x, y] = hand;
-  if (pose.gesture === 'point' || pose.gesture === 'uncover') {
+  if (pose.gesture === 'palm') {
+    g.limb(p.skin, hand, [x - 1, y - 5], 2.1, 1.2);
+    g.limb(p.skin, [x + 1, y], [x + 3, y - 2], 1, 0.75);
+  } else if (pose.gesture === 'point' || pose.gesture === 'uncover') {
     g.limb(p.skin, hand, [x + 1, y - 6], 1.2, 0.8);
     g.limb(p.skin, [x + 2, y - 1], [x + 4, y - 3], 0.85, 0.6);
   } else if (pose.gesture === 'flick') {

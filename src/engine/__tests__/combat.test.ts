@@ -360,38 +360,98 @@ describe('BVN 6-button fighting engine', () => {
     }
   });
 
-  it.each([ZHEFENG_CONFIG, ZHIYUAN_CONFIG])('$name lets a buffered attack follow each light hit and gives the finisher a longer stop', (config) => {
+  it.each(forms)('$name chains buffered attacks in both directions with the longest stop on the finisher', ({ config, burstFrames }) => {
     const keyboard = new EventTarget();
     vi.stubGlobal('window', keyboard);
     const input = new InputManager('classic');
     input.attach();
     try {
-      for (const burst of [0, BURST_FRAMES]) {
+      for (const side of [1, -1]) {
         const state = makeFightingState(config);
+        state.mode = 'training';
         const [actor, target] = state.fighters;
-        actor.burstFrames = burst;
-        target.x = actor.x + 34;
+        actor.burstFrames = burstFrames;
+        target.x = actor.x + side * 34;
         const stops: number[] = [];
         let press = true;
         for (let i = 0; i < 100 && stops.length < 5; i++) {
           keyboard.dispatchEvent(Object.assign(new Event(press ? 'keydown' : 'keyup'), { code: 'KeyJ' }));
-          const hp = target.hp;
           const events = stepMatch(state, [input.pollSlot(0, state.hitstopFrames > 0), createEmptyInput()],
             (slot, key) => input.consumeBuffer(slot, key));
-          press = target.hp < hp;
-          if (press) stops.push(state.hitstopFrames);
+          press = events.some((e) => e.type === 'contact' && e.outcome === 'hit');
+          if (!press) continue;
+          stops.push(state.hitstopFrames);
+          expect(target.state).toBe(stops.length === 5 ? 'knockdown' : 'hurt');
           if (stops.length === 5) {
-            expect(events.some((e) => e.sfx === (config === ZHEFENG_CONFIG ? 'bladeFinish' : 'palmFinish'))).toBe(true);
+            const impact = events.filter(e => e.type === 'sfx').map(e => e.sfx);
+            expect(impact).toContain(actor.currentMove!.hitboxes[0].sfx);
+            if (config === ZHEFENG_CONFIG) expect(impact).toContain('bladeFinish');
+            if (config === ZHIYUAN_CONFIG) expect(impact).toContain(burstFrames ? 'palmFinish' : 'kickFinish');
           }
         }
         expect(actor.comboCount).toBe(5);
         expect(stops[4]).toBeGreaterThan(Math.max(...stops.slice(0, 4)));
-        expect(target.state).toBe('knockdown');
+        expect(target.vx * side).toBeGreaterThan(0);
+        input.clearAll();
       }
     } finally {
       input.detach();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('carries the backswing through a tip-range opener but misses just outside the blade', () => {
+    for (const gap of [93, 94]) {
+      const state = makeFightingState(ZHEFENG_CONFIG, ZHIYUAN_CONFIG);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + gap;
+      for (let i = 0; i < 100 && actor.comboCount < 5; i++) {
+        const link = actor.moveConnected && !state.hitstopFrames && !!actor.currentMove?.nextComboMove;
+        advance(state, 1, { attackPressed: i === 0 || link });
+      }
+      expect(actor.comboCount).toBe(gap === 93 ? 5 : 0);
+    }
+  });
+
+  it('sends the roundhouse higher and the driving punch farther at the same five-tap cadence', () => {
+    const finish = (config: typeof YANWU_CONFIG) => {
+      const state = makeFightingState(config, ZHIYUAN_CONFIG);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + 34;
+      const sounds = [];
+      for (let i = 0; i < 5; i++) {
+        const events = advance(state, 11, { attackPressed: true });
+        sounds.push(...events.map(e => e.sfx));
+      }
+      expect(actor.comboCount).toBe(5);
+      const x = target.x;
+      advance(state, state.hitstopFrames + 9);
+      return { distance: target.x - x, height: GROUND_Y - target.y, damage: actor.comboDamage, sounds };
+    };
+    const kick = finish(YANWU_CONFIG);
+    const punch = finish(XINGKAI_CONFIG);
+    expect(kick.height).toBeGreaterThan(punch.height);
+    expect(punch.distance).toBeGreaterThan(kick.distance);
+    expect(kick.sounds).toContain('kickFinish');
+    expect(punch.sounds).toContain('gauntletFinish');
+    expect([kick.damage, punch.damage]).toEqual([202, 188]);
+  });
+
+  it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name brakes at the original dash range without locking the next input', (config) => {
+    const state = makeFightingState(config);
+    const [actor] = state.fighters;
+    const start = actor.x;
+    advance(state, 1, { dashPressed: true, left: true });
+    const first = start - actor.x;
+    advance(state, config.dashFrames - 3);
+    const last = actor.x;
+    advance(state, 1);
+    expect(last - actor.x).toBeLessThan(first);
+    advance(state, 1);
+    expect(start - actor.x).toBeCloseTo(config === YANWU_CONFIG ? 99.36 : 97.24);
+    expect(actor.anim).toBe('plant');
+    advance(state, 1, { attackPressed: true });
+    expect(actor.currentMove).toBe(config.moves.light1);
   });
 
   it('spaces two cuts before a heavier third moon at close and mid range without increasing total damage', () => {

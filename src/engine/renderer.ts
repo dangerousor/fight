@@ -137,16 +137,24 @@ export class PixelRenderer {
     const view = fixedView ?? frameFighters(state.fighters, state.phase === 'intro' ? undefined : this.cam);
     if (!fixedView) this.cam = view;
 
-    const impact = state.vfx.find((v) => v.impact && v.frame <= v.impact.stop + 2);
-    const decay = impact?.impact ? (1 - (impact.frame - 1) / (impact.impact.stop + 2)) ** 2 : 1;
-    const shake = !this.reducedMotion && state.shakeFrames > 0 ? state.shakeIntensity * decay : 0;
-    const shakeX = Math.round(impact ? -impact.facing * Math.cos((impact.frame - 1) * 1.56) * shake :
-      Math.sin(state.frameCount * 1.9) * shake);
-    const shakeY = Math.round(Math.cos((impact?.frame ?? state.frameCount) * 2.3) * shake * 0.7);
+    let shakeX = 0, shakeY = 0;
+    if (!this.reducedMotion && state.shakeFrames > 0) {
+      const hit = state.vfx.find(v => v.impact && v.frame <= v.impact.stop + 2);
+      const decay = hit?.impact ? (1 - (hit.frame - 1) / (hit.impact.stop + 2)) ** 2 : 1;
+      const shake = state.shakeIntensity * decay;
+      if (hit?.impact?.strikeAngle !== undefined) {
+        const pulse = (hit.frame < 3 ? 1 : -0.48) * shake;
+        shakeX = -hit.facing * Math.cos(hit.impact.strikeAngle) * pulse;
+        shakeY = -Math.sin(hit.impact.strikeAngle) * pulse;
+      } else {
+        shakeX = (hit ? -hit.facing * Math.cos((hit.frame - 1) * 1.56) : Math.sin(state.frameCount * 1.9)) * shake;
+        shakeY = Math.cos((hit?.frame ?? state.frameCount) * 2.3) * shake * 0.7;
+      }
+    }
 
     const camWithShake: StageCamera = {
-      x: view.x + shakeX,
-      y: view.y + shakeY,
+      x: view.x + Math.round(shakeX),
+      y: view.y + Math.round(shakeY),
       zoom: view.zoom,
     };
 
@@ -219,8 +227,8 @@ export class PixelRenderer {
         ctx.save();
         ctx.translate(v.x, v.y);
         ctx.scale(v.facing, 1);
-        ctx.rotate(v.kind === 'moonBurst' ? (v.impact.rising ? -1 : 1) : -0.12);
-        const reach = 5 + v.impact.stop * 1.65;
+        ctx.rotate(v.impact.strikeAngle ?? (v.kind === 'moonBurst' ? (v.impact.rising ? -1 : 1) : -0.12));
+        const reach = v.impact.strikeAngle !== undefined ? 3 + v.impact.stop * 0.7 : 5 + v.impact.stop * 1.65;
         ctx.globalAlpha = (this.reducedMotion ? 0.4 : 1) * (5 - v.frame) / 4;
         ctx.fillStyle = '#fffef2';
         ctx.fillRect(-reach, -1, reach * 2, 2);
@@ -292,8 +300,15 @@ export class PixelRenderer {
 
     // The pose stays frozen for the entire stop, the contact light does not.
     const impact = state.vfx.find((v) => v.fighterSlot === f.slot && v.impact && v.frame <= v.impact.stop + 3);
+    const contact = impact?.impact;
+    if (!this.reducedMotion && contact?.strikeAngle !== undefined && (f.state === 'hurt' || f.state === 'knockdown')) {
+      const weight = Math.min(1, contact.stop / 9) * Math.max(0, 1 - f.stateFrame / 4);
+      ctx.translate(0, -14);
+      ctx.rotate((contact.high ? -0.23 : 0.19) * weight);
+      ctx.translate(0, 14);
+    }
     if (!this.reducedMotion && (impact ? impact.frame <= 2 : f.state === 'hurt' && f.stateFrame <= 2)) {
-      ctx.filter = 'brightness(2.4)';
+      ctx.filter = contact?.strikeAngle !== undefined ? 'brightness(1.5)' : 'brightness(2.4)';
     }
     drawFighterSprite(ctx, sprite);
     ctx.filter = 'none';
@@ -501,22 +516,24 @@ export class PixelRenderer {
       case 'edgeSpark':
       case 'palmSpark': {
         const edge = v.kind === 'edgeSpark';
-        const travel = this.reducedMotion ? 0.3 : 1 - alpha ** 3;
-        const weight = v.scale * (0.72 + (v.impact?.stop ?? 3) * 0.058);
+        const heavy = (v.impact?.stop ?? 0) >= 7;
+        const travel = this.reducedMotion ? 0.35 : 1 - alpha ** 4;
+        const weight = v.scale * (heavy ? 0.94 : 0.74);
         ctx.translate(cx, cy);
         ctx.scale(v.facing * weight, weight);
-        ctx.globalAlpha = alpha;
+        ctx.rotate(v.impact?.strikeAngle ?? 0);
+        ctx.globalAlpha = alpha ** 1.6;
         if (!edge) {
           ctx.strokeStyle = '#fff4b6';
-          ctx.lineWidth = 3 * alpha;
+          ctx.lineWidth = (heavy ? 2.6 : 1.5) * alpha;
           ctx.beginPath();
-          ctx.ellipse(0, 0, 6 + travel * 13, 9 + travel * 17, -0.23, -1.95, 1.85);
+          ctx.ellipse(0, 0, 5 + travel * 12, 8 + travel * 18, 0, -1.32, 1.32);
           ctx.stroke();
         }
-        for (let i = 0; i < 10; i++) {
-          const len = (i < 2 && edge ? 39 : 9 + (i * 13) % 17) * (0.69 + travel * 0.65);
-          const base = t * len * 0.93;
-          const w = (edge ? 1.7 : 3.5) * alpha;
+        for (let i = 0; i < (heavy ? 9 : 6); i++) {
+          const len = (i < 2 && edge ? 36 : 11 + (i * 13) % 15) * (0.6 + travel * 0.8);
+          const base = len * (0.18 + 0.68 * travel);
+          const w = (edge ? 1.4 : 2.1) * alpha;
           ctx.save();
           ctx.rotate(i < 2 && edge ? Math.PI * i - 0.85 : i * 2.41 - 0.25);
           ctx.fillStyle = i % 3 === 2 ? '#fffce0' : v.color;

@@ -1,6 +1,12 @@
 import { cue, type SoundBank } from '../../../engine/sound';
 
 export const sounds: SoundBank = {
+  pressFinish: cue('推掌震开', (audio, t) => {
+    audio.playTone(t, 0.053, 'sine', 1220, 360, 0.3, 0.001);
+    audio.playFilteredNoise(t, 0.045, 4850, 740, 'bandpass', 0.86, 0.001);
+    audio.playTone(t + 0.014, 0.29, 'triangle', 157, 37, 0.85, 0.003);
+    audio.playFilteredNoise(t + 0.028, 0.19, 830, 130, 'lowpass', 0.66);
+  }),
   attract: cue('苍·收束', (audio, t) => {
     audio.playTone(t, 0.23, 'sine', 90, 760, 0.51, 0.04);
     audio.playFilteredNoise(t, 0.2, 500, 3100, 'bandpass', 0.45, 0.08);

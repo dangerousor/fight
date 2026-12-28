@@ -8,6 +8,11 @@ const echoIn: SoundRecipe = (audio, now, sfx) => {
 };
 
 export const sounds: SoundBank = {
+  staffHit: cue('棒击', (audio, t) => {
+    audio.playTone(t, 0.08, 'triangle', 478, 110, 0.63, 0.001);
+    audio.playTone(t + 0.004, 0.1, 'sine', 982, 811, 0.22);
+    audio.playFilteredNoise(t, 0.047, 2920, 540, 'lowpass', 0.83, 0.001);
+  }),
   spiralCharge: cue('掌心聚能', (audio, now) => {
     audio.playFilteredNoise(now, 0.23, 360, 4100, 'bandpass', 0.55);
     audio.playTone(now, 0.21, 'sine', 250, 940, 0.21);

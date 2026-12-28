@@ -1,6 +1,5 @@
 import { GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from '../../../engine/finishers';
 import type { FighterPalette } from '../../../engine/types';
-import { choreograph } from '../choreography';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
 import { ARROW_RELEASE, choreography, staging } from './frames';
@@ -34,8 +33,8 @@ function rollingCrush(gold: boolean) {
   });
 }
 
-const pegasus = form('normal', {
-  name: '天马', tip: '点刺、低踢、回拳、冲拳、跨步重拳', reach: 42, stride: 0, startup: 3, power: 31,
+const pegasus = form('normal', choreography(false), {
+  name: '天马', tip: '滑步刺拳接截腿，摆拳、短直拳抢位，蹬地贯拳送远', reach: 42, stride: 0, power: 31,
   lights: ['试探刺拳', '截腿', '摆拳', '进步直拳', '天马重拳'], projectile: 'starOrb', color: ice, speed: 8.3,
 }, {
   specialNeutral: skill('天马·拳压', '踏步出拳，拳劲离手后可以追击', 22, {
@@ -99,8 +98,8 @@ const pegasus = form('normal', {
   superDown: rollingCrush(false),
 });
 
-const sagittarius = form('awakened', {
-  name: '射手座', tip: '压低身位冲入，勾拳逼近，重击送远', reach: 43, stride: 1.5, startup: 3, power: 29,
+const sagittarius = form('awakened', choreography(true), {
+  name: '射手座', tip: '压低身位冲入，勾拳逼近，重击送远', reach: 43, stride: 1.5, power: 29,
   lights: ['破风拳', '下段直拳', '闪身拳', '旋踢', '黄金重拳'], projectile: 'starOrb', color: sun, speed: 10,
 }, {
   specialNeutral: skill('黄金连拳', '高低两道拳劲相继前冲，不折返', 24, {
@@ -140,7 +139,7 @@ const sagittarius = form('awakened', {
   superDown: rollingCrush(true),
 });
 
-export const XINGKAI_CONFIG = choreograph(fighter({
+export const XINGKAI_CONFIG = fighter({
   id: 'xingkai', name: '星铠', title: '天马座星矢', theme: 'star',
   archetype: '流星连拳 · 回旋投', description: '连拳汇成一记彗星拳，贴身抓投。披上射手座黄金圣衣后可开弓远射。',
   maxHp: 980, walkSpeed: 3.45, jumpVelocity: -11.2, doubleJumpVelocity: -9.8,
@@ -150,6 +149,6 @@ export const XINGKAI_CONFIG = choreograph(fighter({
     ...paletteP1, outfitPrimary: '#ffce4b', outfitShadow: '#ad5119', outfitSecondary: '#f5ab23',
     boot: '#ee911c', accentGlow: '#fffca1', auraPrimary: sun, auraSecondary: '#fff9cd', outline: '#451823'
   },
-}, pegasus, sagittarius, '射手座黄金圣衣', '展翼换步，满弦发射黄金箭'), choreography(false), choreography(true), staging);
+}, pegasus, sagittarius, '射手座黄金圣衣', '展翼换步，满弦发射黄金箭', staging);
 
 export const XINGKAI = { config: XINGKAI_CONFIG, art, sounds };

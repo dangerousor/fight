@@ -1,5 +1,6 @@
 import type { FighterPose, Joint } from '../../../engine/types';
 import { body, handLaunch, recoil, type Choreography, type Staging } from '../choreography';
+import { step } from '../kit';
 
 export const FALL_CUT = 32;
 export const DRAGON_CUTS = [20, 27, 34, 41, 52] as const;
@@ -59,60 +60,98 @@ function flip(degrees: number): SwordPose {
 }
 const tuckIn = flip(72), invert = flip(150), unwind = flip(226), unfold = flip(295);
 
+const drift = blade([0, -13], [7, -26], [17, -1], [-13, -4], [10, -15], 9, 12);
+const curl = blade([-3, -12], [1, -25], [16, -1], [-16, -1], [6, -13], -20, -3);
+const skim = blade([5, -10], [15, -18], [21, -1], [-17, -6], [-1, -15], -172, 21);
+const returnStep = blade([2, -17], [7, -30], [-12, -7], [13, -1], [12, -29], -49, 12);
+const ripple = blade([1, -17], [7, -30], [14, -1], [-13, -1], [20, -24], -12, 6);
+const fallThrough = blade([5, -13], [16, -23], [18, -1], [-17, -6], [26, -23], 26, 23);
+const sunWheel = blade([-2, -19], [-1, -33], [-9, -8], [11, -1], [18, -33], -23, -11);
+const flare = blade([3, -15], [8, -28], [19, -1], [-16, -1], [21, -26], 13, 14);
+const flareUp = blade([3, -20], [10, -32], [17, -6], [-12, -1], [23, -29], -51, 17);
+const breakStep = blade([-5, -10], [-1, -24], [20, -1], [-12, -1], [-6, -17], -159, -9);
+
 export function choreography(sun: boolean): Choreography {
   const stance = sun ? ember : ready;
   const stride = sun ? slide : blade([0, -17], [8, -29], [16, -1], [-15, -7], [0, -21], -155, 10);
   return {
-    comboStops: sun ? [3, 4, 4, 4, 10] : [4, 4, 5, 4, 9],
+    comboStops: sun ? [3, 4, 4, 3, 11] : [3, 3, 4, 3, 9],
+    beats: sun ? [
+      { steps: [step(1, 6.5), step(3, 0.6)], push: 1.8, link: 1 },
+      { steps: [step(1, 1.6), step(2, 5.2), step(4, 6.8), step(5, 0.8)], push: 2.2 },
+      { steps: [step(2, 1.9), step(4, 6.2), step(6, 0.6)], push: 2.6 },
+      { steps: [step(1, 4.2), step(3, 3.9), step(4, 0)], push: 1.6, link: 1 },
+      { steps: [step(1, 0), step(4, 3.8), step(7, 6.8), step(9, 0.4)], push: 8.2, lift: -6.9 },
+    ] : [
+      { steps: [step(1, 4.1), step(4, 1.2)], push: 1.7, link: 1 },
+      { steps: [step(1, 3.8), step(4, 1.3)], push: 2, link: 1 },
+      { steps: [step(2, 3.5), step(4, 3.1), step(5, 0.7)], push: 2 },
+      { steps: [step(2, 2.9), step(5, 4.6), step(6, 0.7)], push: 2.4 },
+      { steps: [step(2, 2.4), step(5, 5.2), step(8, 0.9)], push: 6.9, lift: -6.5 },
+    ],
+    footwork: {
+      runTicks: sun ? 2 : 3, plant: sun ? breakStep : curl,
+      dash: sun ? [0.45, 0.6, 1.4, 1.85, 1.5, 1.15, 1.05, 0.7, 0.3] : [0.65, 0.95, 1.2, 1.3, 1.35, 1.2, 1.05, 0.85, 0.5],
+    },
     strikeSounds: { swing: sun ? 'sunCut' : 'waterCut', hit: 'nichirinHit', finish: 'bladeCrest' },
     stances: {
       idle: [stance, { ...stance, wind: stance.wind + 2 }, { ...stance, shoulder: [stance.shoulder[0], stance.shoulder[1] + 1], wind: stance.wind + 4 }, stance],
-      run: [stride, { ...stride, frontFoot: [3, -1], backFoot: [-6, -12] }, { ...stride, frontFoot: [-16, -7], backFoot: [17, -1] },
-        { ...stride, frontFoot: [-6, -12], backFoot: [3, -1] }],
-      jump: [vault, crest], fall: [sky, draw], dash: [gather, slide], block: [guard, ready],
-      hurt: [hurt, recoil(stop)], knockdown: [hurt, recoil(guard, true)], victory: [rise, ready, stop],
+      run: sun ? [brace, stride, { ...skim, frontFoot: [7, -1], backFoot: [-12, -9] },
+        { ...slide, frontFoot: [-16, -7], backFoot: [17, -1] }, pivot, gather]
+        : [drift, { ...drift, frontFoot: [6, -1], backFoot: [-7, -6] }, { ...stride, frontFoot: [-16, -7], backFoot: [16, -1] },
+          { ...stride, frontFoot: [-8, -8], backFoot: [7, -1] }, { ...drift, frontFoot: [13, -6], backFoot: [-6, -1] }],
+      jump: [sun ? swing : returnStep, vault, roll], fall: [sky, { ...draw, frontFoot: [14, -6] }],
+      dash: sun ? [gather, pivot, skim, slide, breakStep] : [curl, drift, skim, pass, stop], block: [guard, ready],
+      hurt: [hurt, recoil(stop)], knockdown: [recoil(blade([-2, -18], [-15, -27], [17, -11], [-3, -4], [0, -30], 34, -12)),
+        recoil(guard, true)], victory: [rise, ready, stop],
     },
     actions: {
-      light1: sun ? [[1, ember], [2, pass], [3, cut, 'edge'], [8, sink], [13, ember]]
-        : [[1, ready], [2, guard], [3, circle], [4, cut, 'edge'], [8, pass], [11, draw], [14, ready]],
-      light2: sun ? [[1, sink], [2, brace], [4, rise, 'edge'], [9, crest], [14, ember]]
-        : [[1, pass], [2, gather], [3, slide], [5, sweep, 'edge'], [10, follow], [13, sink], [16, draw]],
-      light3: sun ? [[1, lift], [3, crest], [5, cleave, 'edge'], [10, follow], [14, pivot], [17, ember]]
-        : [[1, sink], [3, brace], [5, draw], [6, rise, 'edge'], [11, circle], [14, guard], [17, ready]],
-      light4: [[1, sun ? sweep : guard], [3, sun ? brace : point], [5, sun ? rise : thrust, 'edge'], [10, reverse], [16, stance]],
-      light5: [[1, stance], [2, pivot], [3, sun ? turn : lift], [5, crest], [6, circle], [7, cleave, 'edge'],
-        [13, follow], [17, sink], [21, draw], [25, stance]],
-      drive: [[1, gather], [4, sweep, 'edge'], [6, draw], [9, cut, 'edge'], [14, reverse], [20, stance]],
-      cross: [[1, slide], [3, turn], [5, circle], [6, cut, 'edge'], [10, sink], [17, stance]],
-      upAttack: [[1, stance], [3, sink], [5, rise, 'edge'], [11, crest], [17, vault], [22, sky]],
-      downAttack: [[1, guard], [4, lift], [7, circle], [9, sink, 'edge'], [16, draw], [23, stance]],
-      airAttack: [[1, vault], [3, circle], [4, sky, 'edge'], [10, roll], [15, vault]],
-      airFollow: [[1, sky], [3, draw], [4, rise, 'edge'], [9, crest], [15, vault]],
-      airSpike: [[1, crest], [2, sky], [3, plunge, 'edge'], [10, sink], [17, stance]],
+      light1: sun ? [[1, ember], [2, slide], [3, cut, 'edge'], [7, sink], [11, breakStep], [14, ember]]
+        : [[1, ready], [2, guard], [3, circle], [4, ripple, 'edge'], [7, pass], [10, draw], [14, ready]],
+      light2: sun ? [[1, sink], [2, pivot], [4, turn], [5, sunWheel, 'edge'], [9, swing], [13, gather], [16, ember]]
+        : [[1, pass], [2, drift], [3, curl], [4, sweep, 'edge'], [8, follow], [11, sink], [15, draw]],
+      light3: sun ? [[1, swing], [3, crest], [5, circle], [6, flare, 'edge'], [10, follow], [14, pivot], [19, ember]]
+        : [[1, follow], [2, sink], [4, draw], [5, rise, 'edge'], [9, returnStep], [12, circle], [15, guard], [18, ready]],
+      light4: sun ? [[1, follow], [2, brace], [3, draw], [4, flareUp, 'edge'], [9, crest], [13, turn], [16, ember]]
+        : [[1, returnStep], [3, guard], [5, point], [6, thrust, 'edge'], [10, pass], [15, stance]],
+      light5: sun ? [[1, crest], [3, turn], [5, pivot], [6, gather], [7, swing], [8, circle], [9, cleave, 'edge'],
+          [14, follow], [18, breakStep], [22, pivot], [27, ember]]
+        : [[1, pass], [2, returnStep], [4, lift], [6, crest], [7, circle], [8, fallThrough, 'edge'], [13, follow],
+          [17, sink], [21, curl], [26, ready]],
+      drive: [[1, sun ? pivot : gather], [3, slide], [4, sweep, 'edge'], [6, draw], [8, circle], [9, cut, 'edge'], [14, reverse], [20, stance]],
+      cross: [[1, slide], [3, turn], [4, swing], [5, circle], [6, cut, 'edge'], [10, sink], [14, sun ? pivot : curl], [18, stance]],
+      upAttack: [[1, stance], [2, curl], [3, sink], [5, rise, 'edge'], [11, crest], [17, vault], [22, sky]],
+      downAttack: [[1, guard], [3, sun ? turn : gather], [5, lift], [7, circle], [9, sink, 'edge'], [14, follow], [18, draw], [23, stance]],
+      airAttack: [[1, vault], [2, roll], [3, circle], [4, sky, 'edge'], [10, roll], [15, vault]],
+      airFollow: [[1, sky], [3, draw], [4, rise, 'edge'], [9, crest], [12, dive], [16, vault]],
+      airSpike: [[1, dive], [2, sky], [3, plunge, 'edge'], [10, sink], [13, curl], [18, stance]],
       waveRise: [[1, draw], [3, sink], [5, rise, 'edge'], [11, crest], [17, stance]],
       waveSkim: [[1, stance], [3, slide], [sun ? 5 : 6, sun ? sink : sweep, 'edge'], [12, draw], [19, stance]],
-      waveRush: [[1, gather], [3, slide], [5, sun ? cut : thrust, 'edge'], [15, reverse], [21, stance]],
-      waveRetreat: [[1, sun ? turn : draw], [4, sun ? reverse : cut, 'edge'], [10, guard], [19, stance]],
+      waveRush: [[1, gather], [3, skim], [4, sun ? slide : point], [5, sun ? cut : thrust, 'edge'], [15, reverse], [19, curl], [23, stance]],
+      waveRetreat: [[1, sun ? turn : draw], [3, sun ? swing : pass], [4, sun ? reverse : cut, 'edge'], [10, guard], [15, returnStep], [20, stance]],
       specialNeutral: sun ? [[1, ember], [2, turn], [3, circle], [4, cut, 'edge'], [8, sink], [9, pass], [10, reverse, 'edge'],
-        [15, turn], [18, pivot], [21, ember]]
+        [15, turn], [18, pivot], [20, breakStep], [23, ember]]
         : [[1, ready], [3, brace], [4, slide], [6, draw], [7, sweep, 'edge'], [11, follow], [13, draw], [14, rise, 'edge'],
-          [19, circle], [21, guard], [24, ready]],
+          [19, circle], [21, returnStep], [23, guard], [26, ready]],
       specialForward: sun ? [[1, ember], [3, gather], [5, pivot], [7, turn], [8, swing], [9, crest], [10, circle], [11, cleave, 'edge'],
-        [16, follow], [20, sink], [24, pivot], [28, ember]]
-        : [[1, ready], [2, point], [3, gather], [5, slide], [6, pass], [7, cut, 'edge'], [12, pass], [16, point], [20, ready]],
+        [16, follow], [20, breakStep], [24, pivot], [28, ember]]
+        : [[1, ready], [2, point], [3, gather], [4, skim], [5, slide], [6, pass], [7, cut, 'edge'],
+          [12, pass], [15, ripple], [18, curl], [22, ready]],
       specialBack: sun ? [[1, ember], [3, slide], [6, turn], [10, crest], [12, cut, 'edge'], [18, reverse], [23, ember]]
         : [[1, ready], [3, draw], [6, reverse, 'edge'], [12, guard], [20, ready]],
       specialUp: sun ? [[1, sweep], [4, turn], [6, rise, 'edge'], [10, roll], [17, vault], [23, ember]]
         : [[1, ready], [3, draw], [5, rise, 'edge'], [10, crest], [17, vault], [22, ready]],
       specialDown: sun ? [[1, ember], [3, slide], [5, sweep, 'edge'], [11, lift], [16, circle], [17, sink, 'edge'], [25, draw], [30, ember]]
         : [[1, ready], [3, gather], [6, slide], [8, sweep, 'edge'], [14, sink], [21, ready]],
-      specialMotion: sun ? [[1, ember], [4, cut, 'edge'], [6, draw], [8, rise, 'edge'], [13, lift], [17, turn], [20, crest], [21, cleave, 'edge'], [30, ember]]
-        : [[1, ready], [4, slide], [6, cut, 'edge'], [10, guard], [12, sweep, 'edge'], [15, draw], [18, rise, 'edge'], [24, crest], [30, ready]],
-      airSpecial: [[1, vault], [3, sun ? roll : sky], [sun ? 5 : 4, plunge, 'edge'], [16, sink], [21, stance]],
+      specialMotion: sun ? [[1, ember], [3, slide], [4, cut, 'edge'], [6, draw], [8, rise, 'edge'], [13, lift], [15, pivot],
+        [17, turn], [20, crest], [21, cleave, 'edge'], [26, follow], [30, breakStep], [35, ember]]
+        : [[1, ready], [3, drift], [4, slide], [6, cut, 'edge'], [10, guard], [12, sweep, 'edge'], [15, draw], [18, rise, 'edge'],
+          [24, crest], [27, returnStep], [31, ready]],
+      airSpecial: [[1, vault], [3, sun ? roll : sky], [sun ? 5 : 4, plunge, 'edge'], [16, sink], [19, sun ? pivot : curl], [21, stance]],
       super1: sun ? [[1, ember], [4, gather], [6, brace], [8, slide], [10, sweep, 'edge'], [13, pivot], [14, turn], [15, swing],
-        [16, crest], [18, circle], [19, cleave, 'edge'], [24, follow], [29, draw], [33, pivot], [38, ember]]
+        [16, crest], [18, circle], [19, cleave, 'edge'], [24, fallThrough], [27, follow], [30, breakStep], [34, pivot], [39, ember]]
         : [[1, ready], [3, brace], [5, draw], [6, rise, 'edge'], [9, tuckIn], [10, invert], [12, unwind], [13, unfold],
-          [14, dive], [15, sky], [16, plunge, 'edge'], [21, follow], [25, sink], [29, draw], [37, ready]],
+          [14, dive], [15, sky], [16, plunge, 'edge'], [21, follow], [25, sink], [28, curl], [32, returnStep], [38, ready]],
       superUp: sun ? [[1, ember], [3, slide], [5, draw], [6, rise, 'edge'], [10, tuckIn], [11, invert], [13, unwind], [14, unfold],
         [15, dive], [16, sky], [17, plunge, 'edge'], [22, follow], [27, sink], [32, draw], [39, ember]]
         : [[1, ready], [4, gather], [6, brace], [8, lift], [11, vault], [16, roll], [20, vault], [24, swing],
@@ -130,7 +169,7 @@ export function choreography(sun: boolean): Choreography {
 }
 
 export const staging: Staging = {
-  burst: [[1, ready], [4, draw], [9, gather], [14, turn], [18, crest], [21, cleave], [26, sink], [31, ember]],
+  burst: [[1, ready], [4, draw], [7, curl], [9, gather], [12, pivot], [14, turn], [18, crest], [21, cleave], [26, breakStep], [31, ember]],
   burstSound: 'breath',
   launch: handLaunch,
 };

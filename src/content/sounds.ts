@@ -10,6 +10,14 @@ const palmHit: SoundRecipe = (audio, now, sfx) => {
   }
 };
 
+const kickHit: SoundRecipe = (audio, t, sfx) => {
+  const finish = sfx === 'kickFinish';
+  audio.playFilteredNoise(t, 0.042, 5200, 1150, 'bandpass', 0.78, 0.001);
+  audio.playTone(t, 0.11, 'triangle', 330, 62, 0.67, 0.001);
+  audio.playTone(t + 0.008, finish ? 0.26 : 0.12, 'sine', 147, finish ? 38 : 69, finish ? 0.93 : 0.5, 0.003);
+  if (finish) audio.playFilteredNoise(t + 0.027, 0.21, 1800, 120, 'lowpass', 0.87);
+};
+
 export const commonSounds: SoundBank = {
   shortSwing: cue('短刃挥动', (audio, now) => {
     audio.playFilteredNoise(now, 0.08, 6200, 1350, 'bandpass', 0.47);
@@ -25,6 +33,13 @@ export const commonSounds: SoundBank = {
   }),
   palmHit: cue('掌击', palmHit),
   palmFinish: cue('掌击收尾', palmHit),
+  kickHit: cue('腿击', kickHit),
+  kickFinish: cue('重踢收尾', kickHit),
+  bodyBlow: cue('沉拳', (audio, t) => {
+    audio.playFilteredNoise(t, 0.065, 1750, 360, 'lowpass', 0.77, 0.001);
+    audio.playTone(t, 0.11, 'triangle', 205, 54, 0.8, 0.002);
+    audio.playTone(t + 0.012, 0.13, 'sine', 116, 48, 0.46);
+  }),
   groundImpact: cue('落地', (audio, now) => {
     audio.playFilteredNoise(now, 0.15, 1800, 200, 'lowpass', 0.61, 0.002);
     audio.playTone(now, 0.21, 'sine', 118, 36, 0.67, 0.004);

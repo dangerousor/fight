@@ -27,7 +27,8 @@ const states: Record<FighterStateKind, string> = {
 
 function actorLabel(f: FighterRuntime): string {
   const form = f.currentMove?.id === 'burst' ? '爆气' : awakenedPose(f) ? '觉醒' : '常态';
-  return `${f.config.name} · ${form} · ${f.currentMove?.displayName ?? states[f.state]} F${f.stateFrame}`;
+  const action = f.anim === 'plant' ? '落脚' : f.currentMove?.displayName ?? states[f.state];
+  return `${f.config.name} · ${form} · ${action} F${f.stateFrame}`;
 }
 
 const inputOrder = ['up', 'down', 'left', 'right', 'attack', 'jump', 'dash', 'special', 'superBtn', 'assist'] as const;

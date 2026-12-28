@@ -31,7 +31,7 @@ export function legJoints(g: FighterInk, pose: FighterPose, front: boolean) {
   const hip: Joint = [pose.hip[0] + (front ? 2 : -2), pose.hip[1]];
   const ankle: Joint = [x, y - 2];
   const reach = Math.abs(x - hip[0]) > 21;
-  const knee: Joint = [(hip[0] + x) / 2 + (reach ? 1 : front ? 4 : 0),
+  const knee: Joint = front && pose.frontKnee ? pose.frontKnee : [(hip[0] + x) / 2 + (reach ? 1 : front ? 4 : 0),
     (hip[1] + y) / 2 - (reach ? 1 : front ? 4 : 2)];
   const [kx, ky] = knee;
   const shoe = at(g, x, y, y < -3 && front ? -0.36 : 0);
@@ -74,7 +74,8 @@ export function armJoints(g: FighterInk, p: FighterPalette, pose: FighterPose, n
   const side = near === open ? 1 : -1;
   const base: Joint = [pose.shoulder[0] + side * (open ? 5.5 : 4), pose.shoulder[1] + 1];
   const bend = Math.max(0, 9 - Math.hypot(hand[0] - base[0], hand[1] - base[1]) * 0.42);
-  const elbow: Joint = [(base[0] + hand[0]) / 2 + (side === -1 ? -2 : 1) + side * spread, (base[1] + hand[1]) / 2 + bend];
+  const elbow: Joint = near && pose.elbow ? pose.elbow :
+    [(base[0] + hand[0]) / 2 + (side === -1 ? -2 : 1) + side * spread, (base[1] + hand[1]) / 2 + bend];
   g.limb(p.outline, base, elbow, 3.7, 2.9);
   g.limb(p.outline, elbow, hand, 2.9, 2.1);
   return { hand, base, elbow };

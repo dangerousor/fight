@@ -22,6 +22,28 @@ function serialize(state: MatchState) {
 }
 
 describe('practice recordings', () => {
+  it('keeps the speed curve and afterimages of a dash started on the last awakened frame', () => {
+    const config = getFighterById('yanwu');
+    const state = createMatchState({
+      mode: 'training', aiDifficulty: 'normal', p1Config: config, p2Config: getFighterById('xingkai'),
+      p1Assist: XUANFENG_ASSIST, p2Assist: PANYAN_ASSIST,
+    });
+    const tape = new PracticeTape();
+    const [actor] = state.fighters;
+    actor.burstFrames = 1;
+    const start = actor.x;
+    for (let i = 0; i < config.dashFrames; i++) {
+      const pair: [InputSnapshot, InputSnapshot] = [{ ...createEmptyInput(), dashPressed: i === 0 }, createEmptyInput()];
+      tape.record(state, pair, stepMatch(state, pair));
+    }
+    const middle = tape.restore(6);
+    expect(middle.fighters[0].burstFrames).toBe(0);
+    expect(middle.vfx.find(v => v.anim === 'dash')?.burstActive).toBe(true);
+    expect(tape.restore(tape.last).fighters[0].x - start).toBeCloseTo(117.245);
+    expect(serialize(tape.restore(tape.last))).toBe(serialize(state));
+    expect(actor.state).toBe('idle');
+  });
+
   it('restores a partial oldest block, cut-in, volley, hitstop and assist without touching the live match', () => {
     const state = practice();
     const tape = new PracticeTape();

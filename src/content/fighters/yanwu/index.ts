@@ -1,6 +1,5 @@
 import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE } from '../../../engine/finishers';
 import { WORLD_WIDTH, type FighterPalette } from '../../../engine/types';
-import { choreograph } from '../choreography';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
 import { choreography, staging } from './frames';
@@ -24,8 +23,8 @@ function wave(frame: number, full: boolean) {
   });
 }
 
-const base = form('normal', {
-  name: '龟仙流', tip: '探拳、转髋踢、冲拳、勾拳、回旋踢', reach: 42, stride: 0, startup: 4, power: 34,
+const base = form('normal', choreography(false), {
+  name: '龟仙流', tip: '探拳接快踢，落脚冲拳、沉腰勾拳，再转髋向斜上方踢飞', reach: 42, stride: 0, power: 34,
   lights: ['探拳', '回身踢', '冲拳', '肋下勾拳', '回旋重踢'], projectile: 'orb', color: gold, speed: 7.4,
 }, {
   specialNeutral: skill('气功弹', '单手快发，出手后可选方向追击', 24, {
@@ -33,7 +32,7 @@ const base = form('normal', {
   }),
   specialForward: skill('踏步突拳', '沉肩抢进，命中可接挑空', 24, {
     velocityEvents: [step(2, 9), step(6, 3)], launcherCancelFrame: 5, cancelEnd: 18,
-    hitboxes: [hit(5, 40, 48, { knockbackX: 2.8, hitstop: 5 })],
+    hitboxes: [hit(5, 40, 48, { knockbackX: 2.8, hitstop: 5, sfx: 'bodyBlow' })],
   }),
   specialBack: skill('残像拳·扫腿', '虚晃退步，再压低重心扫倒追兵', 29, {
     velocityEvents: [step(1, -6.6), step(8, 5.8)], invulnStart: 2, invulnEnd: 5,
@@ -91,8 +90,8 @@ const base = form('normal', {
   }),
 });
 
-const saiyan = form('awakened', {
-  name: '超赛', tip: '低身抢攻，交替追拳，蹬地上击', reach: 46, stride: 1.1, startup: 3, power: 32,
+const saiyan = form('awakened', choreography(true), {
+  name: '超赛', tip: '低身抢攻，交替追拳，蹬地上击', reach: 46, stride: 1.1, power: 32,
   lights: ['截拳', '腹击', '飞身侧踢', '反手拳', '冲天拳'], projectile: 'orb', color: gold, speed: 9.2,
 }, {
   specialNeutral: skill('连续气功弹', '两手交替，后一弹更快', 25, {
@@ -136,13 +135,13 @@ const saiyan = form('awakened', {
   }),
 });
 
-export const YANWU_CONFIG = choreograph(fighter({
+export const YANWU_CONFIG = fighter({
   id: 'yanwu', name: '炎武', title: '孙悟空', theme: 'flame',
   archetype: '龟仙流 · 瞬间移动', description: '气功弹掩护拳脚，蓄气后绕背推波。超赛可闪到空中追击。',
   maxHp: 1000, walkSpeed: 3.15, jumpVelocity: -10.8, doubleJumpVelocity: -9.4,
   dashSpeed: 9.6, dashFrames: 11, hurtboxWidth: 26, hurtboxHeight: 48,
   paletteP1, paletteP2: { ...paletteP1, outfitPrimary: '#ea375a', outfitShadow: '#861b45', accent: '#ff9593' },
   burstPalette: { ...paletteP1, hair: '#ffce19', hairHighlight: '#fffca7', outfitSecondary: '#284875', auraPrimary: gold },
-}, base, saiyan, '超级赛亚人', '战损金发，连续气功弹与瞬移追击'), choreography(false), choreography(true), staging);
+}, base, saiyan, '超级赛亚人', '战损金发，连续气功弹与瞬移追击', staging);
 
 export const YANWU = { config: YANWU_CONFIG, art, sounds };

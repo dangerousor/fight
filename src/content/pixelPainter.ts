@@ -235,6 +235,7 @@ function getPose(style: PixelStyle, anim: FighterAnimKey, frameIdx: number, pal:
   const bob = frameIdx % 2 === 0 ? 0 : 1;
   const armor = style.acrobatic;
   switch (anim) {
+    case 'plant':
     case 'idle': {
       const b = [0, 0.5, 1, 1, 0.5, 0][frameIdx % 6];
       return {

@@ -9,9 +9,9 @@ export function nextMove(fighter: FighterRuntime, id: MoveId): MoveDef {
   return fighterForm(fighter.config, fighter.burstFrames > 0).moves[id];
 }
 
-// An attack committed on the last awakened frame keeps its animation and damage.
+// A committed attack or dash keeps its starting form through expiry.
 export function awakenedPose(fighter: FighterRuntime): boolean {
-  return fighter.currentMove ? fighter.moveAwakened : fighter.burstFrames > 0;
+  return fighter.currentMove || fighter.state === 'dash' ? fighter.moveAwakened : fighter.burstFrames > 0;
 }
 
 export function requiredEnergy(move: MoveDef): number {

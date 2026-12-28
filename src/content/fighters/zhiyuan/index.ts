@@ -1,6 +1,5 @@
 import { VOLLEY_CAST, VOLLEY_RELEASE } from '../../../engine/finishers';
 import type { FighterPalette, HitboxSpec } from '../../../engine/types';
-import { choreograph } from '../choreography';
 import { echoStrike, sageDive, shurikenRelease, staging, swiftPalm, tailBlades, twinPalm, volleyPoses } from './frames';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
@@ -25,8 +24,8 @@ function echo(frame: number, kind: Parameters<typeof echoStrike>[1], damage: num
   });
 }
 
-const swift = form('normal', {
-  name: '体术', tip: '苦无起手、反手、侧踢，末段高踢', reach: 36, stride: 0.8, startup: 3, power: 30,
+const swift = form('normal', swiftPalm, {
+  name: '体术', tip: '俯身划切、翻腕回击，转身侧踢接低掌，再撑地翻踢', reach: 36, stride: 0.8, power: 30,
   lights: ['苦无', '翻腕', '侧踢', '截步', '上段踢'], color: paletteP1.accentGlow,
   routes: {
     waveRise: skill('登阶', '分身追上挑空', 25, {
@@ -104,8 +103,8 @@ const swift = form('normal', {
   }),
 });
 
-const paired = form('awakened', {
-  name: '六道', tip: '黑棒突刺接下扫，转身踢后挑起', reach: 35, stride: 1, startup: 4, power: 29,
+const paired = form('awakened', twinPalm, {
+  name: '六道', tip: '黑棒突刺接下扫，转身踢后挑起', reach: 35, stride: 1, power: 29,
   lights: ['黑棒', '扫膝', '高踢', '叠掌', '冲天'], color: burstPalette.accent,
   routes: {
     waveRise: skill('逆挑', '背后分身反挑', 25, {
@@ -174,13 +173,13 @@ const paired = form('awakened', {
   }),
 });
 
-export const ZHIYUAN_CONFIG = choreograph(fighter({
+export const ZHIYUAN_CONFIG = fighter({
   id: 'zhiyuan', name: '纸鸢', title: '漩涡鸣人 · 忍界大战', theme: 'kite',
   archetype: '影分身 · 螺旋丸', description: '分身协攻，螺旋丸突进。爆气后换黑棒与六道外衣。',
   maxHp: 950, walkSpeed: 3.5, jumpVelocity: -11.3, doubleJumpVelocity: -10,
   dashSpeed: 10.6, dashFrames: 10, hurtboxWidth: 24, hurtboxHeight: 48,
   paletteP1, burstPalette,
   paletteP2: { ...paletteP1, outfitPrimary: '#48bbf2', outfitShadow: '#245395', accent: '#ff6b7b', accentGlow: '#cdf7ff' },
-}, swift, paired, '六道仙人模式', '九喇嘛金焰过渡到六道外衣与求道玉'), swiftPalm, twinPalm, staging);
+}, swift, paired, '六道仙人模式', '九喇嘛金焰过渡到六道外衣与求道玉', staging);
 
 export const ZHIYUAN = { config: ZHIYUAN_CONFIG, art, sounds };
