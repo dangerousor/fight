@@ -7,8 +7,8 @@ import { SIHENG } from './siheng';
 import { XINGKAI } from './xingkai';
 import { YANWU } from './yanwu';
 import { YAOLEI } from './yaolei';
-import { ZHEFENG } from './zhefeng';
-import { ZHIYUAN } from './zhiyuan';
+import { createZhefeng, ZHEFENG } from './zhefeng';
+import { createZhiyuan, ZHIYUAN } from './zhiyuan';
 
 const fighters: FighterModule[] = [YANWU, XINGKAI, YAOLEI, ZHEFENG, ZHIYUAN, MINGLV, SIHENG];
 const byId = new Map<string, FighterModule>();
@@ -74,14 +74,24 @@ for (const fighter of fighters) {
 
 export const FIGHTER_ROSTER = fighters.map(({ config }) => config);
 
+export function createDuelRosters() {
+  const current = [ZHEFENG.config, ZHIYUAN.config];
+  const trial = [createZhefeng(true), createZhiyuan(true)];
+  for (const config of trial) validate({ ...lookup(config.id), config });
+  return { current, trial };
+}
+
 function lookup(id: string): FighterModule {
   const fighter = byId.get(id);
   if (!fighter) throw new Error(`未注册主战：${id}`);
   return fighter;
 }
 
-export function getFighterById(id: string): FighterConfig {
-  return lookup(id).config;
+export function getFighterById(id: string, roster: readonly FighterConfig[] = FIGHTER_ROSTER): FighterConfig {
+  if (roster === FIGHTER_ROSTER) return lookup(id).config;
+  const config = roster.find(f => f.id === id);
+  if (!config) throw new Error(`当前名册没有主战：${id}`);
+  return config;
 }
 
 export function fighterArt(config: FighterConfig): FighterArt {

@@ -26,6 +26,7 @@ import {
   type HitboxSpec,
   type ImpactKind,
   type InputSnapshot,
+  type Joint,
   type MatchState,
   type MoveDef,
   type MoveId,
@@ -35,6 +36,7 @@ import {
   type ProjectileSpawnSpec,
   type Rect,
   type SfxId,
+  type StrikeStroke,
   type VfxEntity,
   type VfxKind,
   type WaveFollow,
@@ -185,18 +187,60 @@ export function getFighterHurtbox(f: FighterRuntime): Rect {
   };
 }
 
-export function getHitboxWorldRect(f: FighterRuntime, hb: HitboxSpec): Rect {
+export function getHitboxWorldRect(f: FighterRuntime, hb: HitboxSpec): Rect & { stroke?: StrikeStroke } {
   const echo = echoActor(f, hb);
   const origin = echo ?? (hb.anchor === 'skyCore' ? skyCore(f) : hb.anchor === 'target' ? f.target : f);
   if (!origin) throw new Error(`${f.currentMove?.displayName}: missing target for ${hb.id}`);
-  const cx = origin.x + (echo?.facing ?? f.facing) * hb.offsetX;
+  const facing = echo?.facing ?? f.facing;
+  const cx = origin.x + facing * hb.offsetX;
   const cy = origin.y + hb.offsetY;
-  return {
+  const box: Rect & { stroke?: StrikeStroke } = {
     x: cx - hb.width / 2,
     y: cy - hb.height / 2,
     w: hb.width,
     h: hb.height,
   };
+  if (hb.stroke) {
+    const world = ([x, y]: Joint): Joint => [origin.x + facing * x, origin.y + y];
+    box.stroke = { from: world(hb.stroke.from), to: world(hb.stroke.to), radius: hb.stroke.radius };
+  }
+  return box;
+}
+
+// A diagonal weapon can miss even when the corner of its bounds overlaps.
+// The closest pair lies at a tip, an edge crossing, or a projected corner.
+function strokeContact({ from: [x, y], to: [endX, endY], radius }: StrikeStroke, box: Rect): Joint | undefined {
+  const dx = endX - x, dy = endY - y;
+  const length2 = dx * dx + dy * dy;
+  let best = radius * radius;
+  let contact: Joint | undefined;
+  function check(t: number) {
+    const px = x + t * dx, py = y + t * dy;
+    const cx = clamp(px, box.x, box.x + box.w), cy = clamp(py, box.y, box.y + box.h);
+    const distance = (px - cx) ** 2 + (py - cy) ** 2;
+    if (distance < best) {
+      best = distance;
+      contact = [cx, cy];
+    }
+  }
+  if (length2 === 0) {
+    check(0);
+    return contact;
+  }
+  const project = (cx: number, cy: number) => check(clamp(((cx - x) * dx + (cy - y) * dy) / length2, 0, 1));
+  project(box.x + box.w / 2, box.y + box.h / 2);
+  if (best === 0) return contact;
+  check(0);
+  check(1);
+  for (const cx of [box.x, box.x + box.w]) {
+    if (dx) check(clamp((cx - x) / dx, 0, 1));
+    for (const cy of [box.y, box.y + box.h]) project(cx, cy);
+  }
+  if (dy) {
+    check(clamp((box.y - y) / dy, 0, 1));
+    check(clamp((box.y + box.h - y) / dy, 0, 1));
+  }
+  return contact;
 }
 
 export function getProjectileRect(p: ProjectileEntity): Rect {
@@ -725,8 +769,16 @@ function handleFighterControl(
       consumeInput?.(fighter.slot, 'jump');
       return;
     }
-    if (!picked) return;
     const follow = move.nextComboMove ?? fighter.comboResume;
+    if (!picked) {
+      // Holding only advances an existing ground string. Starting another one requires a new press.
+      if (fighter.config.trial && follow && inTimedCancel && input.attack &&
+          !input.jump && !input.specialPressed && !input.superPressed && !input.dashPressed &&
+          (fighter.moveHitIds.size || move.hitboxes.every(h => fighter.stateFrame >= h.endFrame))) {
+        startMove(state, fighter, opponent, nextMove(fighter, follow));
+      }
+      return;
+    }
     const air = move.id === 'airAttack' || move.id === 'airFollow';
     const direction = input.attackDirection ?? getInputDirection(input);
     let next: MoveId | undefined;
@@ -967,6 +1019,11 @@ function updateFighterStateAndPhysics(
     }
   } else if (fighter.state === 'attack' && fighter.currentMove) {
     const move = fighter.currentMove;
+    const recoil = move.guardRecoil;
+    if (recoil && fighter.stateFrame < recoil.frame && fighter.moveHitIds.size && !fighter.moveConnected && opponent.state === 'block') {
+      fighter.stateFrame = recoil.frame;
+      fighter.vx = -fighter.facing * recoil.speed;
+    }
     if (opponent.state === 'hurt' && ((move.id === 'cross' && fighter.stateFrame === 3) ||
         (move.crossOnHitFrame === fighter.stateFrame && fighter.moveConnected))) {
       blinkAcross(state, fighter, opponent.x, 32);
@@ -1007,7 +1064,7 @@ function updateFighterStateAndPhysics(
 
     const rush = move.id === 'waveRush' || (move.track && move.id === 'specialForward');
     if ((move.ultimate || rush) && f % 2 === 0 && Math.abs(fighter.vx) + Math.abs(fighter.vy) > 5) {
-      spawnAfterimage(state, fighter, 9);
+      spawnAfterimage(state, fighter, fighter.config.trial && rush ? 5 : 9);
     }
     if (move.ultimate === 'skyCore' && f === CORE_IMPACT && fighter.target) {
       spawnVfx(state, 'groundCrack', fighter.target.x, GROUND_Y, fighter.facing, '#94ecff', '#ffffff', 23, 2.2);
@@ -1133,13 +1190,16 @@ function updateFighterStateAndPhysics(
   if (fighter.y >= GROUND_Y) {
     const wasAir = !fighter.grounded;
     fighter.y = GROUND_Y;
-    if (fighter.state === 'knockdown' && wasAir && fighter.vy > 4.2) {
-      // Dramatic ground bounce on hard knockdown
-      fighter.vy = -fighter.vy * 0.34;
-      fighter.grounded = false;
+    const bounce = fighter.state === 'knockdown' && wasAir && fighter.vy > 4.2;
+    const hardLanding = fighter.config.trial && fighter.state === 'hurt' && wasAir && fighter.vy > 4.2;
+    if (bounce || hardLanding) {
       addShake(state, 6, 3);
       spawnVfx(state, 'groundCrack', fighter.x, GROUND_Y, fighter.facing, '#fde68a', '#fb923c', 18, 0.9);
       events.push(soundAt(state, fighter.x, 'groundImpact'));
+    }
+    if (bounce) {
+      fighter.vy = -fighter.vy * 0.34;
+      fighter.grounded = false;
     } else {
       fighter.vy = 0;
       fighter.grounded = true;
@@ -1174,6 +1234,7 @@ function applyHitToDefender(
   params: {
     meleeMove?: MoveId;
     projectileKind?: ProjectileKind;
+    projectileBox?: Rect;
     burstActive: boolean;
     damage: number;
     chipDamage: number;
@@ -1214,7 +1275,11 @@ function applyHitToDefender(
     if (state.mode === 'training') {
       events.push({ type: 'contact', slot: attacker.slot, outcome: 'block', damage: hpBefore - defender.hp, hitstop });
     }
-    spawnVfx(state, 'blockSpark', params.impactX, params.impactY, params.attackDir, '#93c5fd', '#ffffff', 12, 1);
+    const guard = attacker.config.trial && {
+      impact: { ownerSlot: attacker.slot, stop: hitstop, rising: false, projectileBox: params.projectileBox },
+    };
+    spawnVfx(state, 'blockSpark', params.impactX, params.impactY, params.attackDir, '#93c5fd', '#ffffff',
+      guard ? hitstop + 7 : 12, 1, guard);
     events.push(soundAt(state, params.impactX, 'block'));
     return false;
   }
@@ -1311,6 +1376,7 @@ function applyHitToDefender(
       fighterSlot: defender.slot,
       impact: {
         ownerSlot: attacker.slot, stop: params.hitstop, projectile: params.projectileKind,
+        projectileBox: params.projectileBox,
         rising: params.knockbackY < 0 && !knockdown,
         ...(physical && {
           strikeAngle: Math.atan2(params.knockbackY, Math.abs(params.knockbackX)),
@@ -1347,6 +1413,8 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
 
       const hitRect = getHitboxWorldRect(attacker, hb);
       if (defender.invulnFrames === 0 && rectsOverlap(hitRect, hurtRect)) {
+        const contact = hitRect.stroke && strokeContact(hitRect.stroke, hurtRect);
+        if (hitRect.stroke && !contact) continue;
         // A vertical plunge is guarded from the caster's side, even when the clone faces inward.
         const dir = hb.echo?.drop ? attacker.facing : echoActor(attacker, hb)?.facing ?? attacker.facing;
         attacker.moveHitIds.add(hb.id);
@@ -1367,8 +1435,8 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
             energyGainAttacker: hb.energyGainAttacker,
             energyGainDefender: hb.energyGainDefender,
             attackDir: dir,
-            impactX: clamp(defender.x - dir * 8, hitRect.x, hitRect.x + hitRect.w),
-            impactY: clamp(hitRect.y + hitRect.h / 2, hurtRect.y, hurtRect.y + hurtRect.h),
+            impactX: contact?.[0] ?? clamp(defender.x - dir * 8, hitRect.x, hitRect.x + hitRect.w),
+            impactY: contact?.[1] ?? clamp(hitRect.y + hitRect.h / 2, hurtRect.y, hurtRect.y + hurtRect.h),
             launches: hb.launches,
             knockdown: hb.knockdown,
             guardBreak: hb.guardBreak,
@@ -1485,14 +1553,18 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
       const isFinalHit = p.hitsRemaining === 0;
       const hold = isFinalHit ? undefined : p.hold;
       const assistLaunch = p.sourceMove === null && p.kind === 'shockwave' && defender.state === 'hurt';
-      const impactX = p.holding ? p.x : defender.x - p.facing * 8;
-      const impactY = p.holding ? p.y : clamp(p.y, hurtRect.y + 8, defender.y - 10);
+      const fracture = p.impact === 'moonFracture';
+      const impactX = fracture ? (Math.max(pRect.x, hurtRect.x) + Math.min(pRect.x + pRect.w, hurtRect.x + hurtRect.w)) / 2
+        : p.holding ? p.x : defender.x - p.facing * 8;
+      const impactY = fracture ? (Math.max(pRect.y, hurtRect.y) + Math.min(pRect.y + pRect.h, hurtRect.y + hurtRect.h)) / 2
+        : p.holding ? p.y : clamp(p.y, hurtRect.y + 8, defender.y - 10);
       const connected = applyHitToDefender(
         state,
         owner,
         defender,
         {
           projectileKind: p.kind,
+          projectileBox: fracture ? pRect : undefined,
           burstActive: p.burstActive,
           damage: hold?.damage ?? p.damage,
           chipDamage: p.chipDamage,

@@ -9,7 +9,7 @@ import { drawTrace, ellipse, glint, polygon } from '../../finisherArt';
 type Ink = CanvasRenderingContext2D;
 const red = '#ff1c44';
 
-function moon(c: Ink, width: number, height: number, color: string, dark: boolean) {
+function moon(c: Ink, width: number, height: number, color: string, dark: boolean, cold: boolean) {
   const x = width / 2, y = height / 2;
   glow(c, 0, 0, y * 1.67, color, dark ? 0.74 : 0.52);
   for (const k of [0, 1]) {
@@ -19,7 +19,7 @@ function moon(c: Ink, width: number, height: number, color: string, dark: boolea
     c.moveTo(tail, -h);
     c.bezierCurveTo(x * 1.33, -y * 0.56, x * 1.33, y * 0.56, tail, h);
     c.quadraticCurveTo(x * (0.45 - k * 0.38), 0, tail, -h);
-    c.fillStyle = dark ? '#ff295f44' : '#ffdb5059';
+    c.fillStyle = dark ? '#ff295f44' : cold ? '#2375ff59' : '#ffdb5059';
     c.fill();
     c.strokeStyle = k ? color : white;
     c.lineWidth = k ? 1 : 1.6;
@@ -99,7 +99,49 @@ export function drawGetsuga(c: Ink, p: ProjectileEntity, tick: number, still: bo
     c.rotate(Math.PI / 4);
     glint(c, 0, 0, r * 0.38, '#ffdf5c');
   } else {
-    moon(c, p.width, p.height, color, dark);
+    moon(c, p.width, p.height, color, dark, p.impact === 'moonFracture');
+  }
+}
+
+export function drawMoonFracture(c: Ink, v: VfxEntity, t: number, still: boolean): void {
+  impactOrigin(c, v, t, still);
+  const black = v.impact?.projectile === 'blackGetsuga';
+  const heavy = v.scale > 1;
+  const shadow = black ? dark : '#123b8b';
+  const cut = still ? 1 : ease(v.frame / 6);
+  const split = still ? 0.32 : ease((t - 0.13) / 0.87);
+  const reach = (heavy ? 76 : 53) * (0.56 + cut * 0.44);
+  const gap = split * reach * 0.6;
+  const width = (heavy ? 11 : 7) * (1 - split * 0.85);
+  glow(c, 0, 0, reach, v.color, 0.69 * (1 - split));
+  const floor = GROUND_Y - v.y;
+  if (floor < reach) {
+    const spread = (heavy ? 43 : 23) * (cut + split * 0.5);
+    ellipse(c, v.color, 0, floor, spread, 2 * (1 - t));
+    ellipse(c, white, 0, floor, spread * 0.68, 0.75 * (1 - t));
+    c.beginPath();
+    c.rect(-2 * reach, -2 * reach, 4 * reach, 2 * reach + floor + 1);
+    c.clip();
+  }
+  c.rotate(v.impact?.rising ? -1 : 1);
+  for (let side = 0; side < 2; side++) {
+    c.rotate(Math.PI);
+    const tip = reach + gap * 0.65;
+    polygon(c, shadow, gap - 4, -width, tip, 0, gap - 4, width);
+    polygon(c, v.color, gap, -width * 0.7, tip + 6, 0, gap, width * 0.67);
+    polygon(c, white, gap, -1.5, tip, 0, gap, 1.5);
+    if (still) continue;
+    for (let i = 0; i < (heavy ? 8 : 4); i++) {
+      const x = gap + (0.12 + (i * 11 + side * 3) % 13 / 20) * reach;
+      const y = (i % 2 ? -1 : 1) * (6 + split * (10 + i * 3));
+      const len = (1 - t) * (10 + i * 2);
+      polygon(c, i % 3 ? v.color : white, x - len, y * 0.69, x, y - 2, x + 4, y, x, y + 1);
+    }
+  }
+  if (heavy) {
+    const radius = reach * (0.28 + split * 0.52);
+    arc(c, v.color, radius, radius * 0.54, split, 2.4 * (1 - t));
+    arc(c, white, radius, radius * 0.54, split + Math.PI, 1.5 * (1 - t));
   }
 }
 
@@ -182,7 +224,7 @@ function windUpBlade(c: Ink, f: FighterRuntime, track: PoseTrack, color: string,
   const until = (shot?.frame ?? move.hitboxes[0].startFrame) - frame;
   const buildup = 1 - (until - 1) / (heavy ? 29 : dark ? 14 : 16);
   if (buildup <= 0 && shot?.kind !== 'getsugaCross') return;
-  const ink = dark ? '#ff2344' : color;
+  const ink = dark ? '#ff2344' : shot?.impact === 'moonFracture' ? shot.colorPrimary : color;
   if (shot?.kind === 'getsugaCross') {
     const held = track.find(([, , part]) => part === 'shortEdge');
     if (held && frame >= held[0]) {

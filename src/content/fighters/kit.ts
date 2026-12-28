@@ -107,7 +107,6 @@ export function form(kind: 'normal' | 'awakened', art: Choreography, chain: Chai
       id, displayName: lights[index], animation: id, groundOnly: true, totalFrames,
       energyCost: 0, cancelStart: finish ? undefined : frame + (beat.link ?? 2),
       cancelEnd: finish ? frame + 11 : totalFrames - (id === 'light4' ? 2 : 1),
-      nextComboMove: finish ? undefined : LIGHT_CHAIN[index + 1],
       velocityEvents: beat.steps,
       hitboxes: [hit(frame, reach, power + rule.bonus, {
         ...rule.hit, endFrame: frame + rule.active - 1, hitstop: art.comboStops[index],

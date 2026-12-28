@@ -1,4 +1,8 @@
-import { MAX_ENERGY, type FighterConfig, type FighterForm, type FighterRuntime, type MoveDef, type MoveId } from './types';
+import { LIGHT_CHAIN, MAX_ENERGY, type FighterConfig, type FighterForm, type FighterRuntime, type LightId, type MoveDef, type MoveId } from './types';
+
+export function lightChain(config: FighterConfig): readonly LightId[] {
+  return config.trial?.combo ?? LIGHT_CHAIN;
+}
 
 export function fighterForm(config: FighterConfig, awakened: boolean): FighterForm {
   return awakened ? config.awakened : config;

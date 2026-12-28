@@ -1,6 +1,6 @@
 import { VOLLEY_CAST, VOLLEY_RELEASE } from '../../../engine/finishers';
 import type { FighterPalette, HitboxSpec } from '../../../engine/types';
-import { echoStrike, sageDive, shurikenRelease, staging, swiftPalm, tailBlades, twinPalm, volleyPoses } from './frames';
+import { echoStrike, sageDive, shurikenRelease, staging, swiftPalm, tailBlades, trialPalm, twinPalm, volleyPoses } from './frames';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
 import { sounds } from './sounds';
@@ -24,8 +24,28 @@ function echo(frame: number, kind: Parameters<typeof echoStrike>[1], damage: num
   });
 }
 
-const swift = form('normal', swiftPalm, {
-  name: '体术', tip: '俯身划切、翻腕回击，转身侧踢接低掌，再撑地翻踢', reach: 36, stride: 0.8, power: 30,
+function trialRush(awake: boolean) {
+  const finish = awake ? 25 : 28;
+  return skill(awake ? '仙法·螺旋丸' : '螺旋丸', awake ? '低身冲入，打中后分身绕背踢回' : '持丸压进，打中后分身补踢挑空', awake ? 38 : 41, {
+    echoRange: awake ? 202 : 166, approachGap: 44, launcherCancelFrame: finish, cancelEnd: finish + 8,
+    guardRecoil: { frame: finish, speed: 5.5 },
+    velocityEvents: awake
+      ? [step(3, 14), step(7, 15), step(11, 14), step(15, 9), step(17, 0)]
+      : [step(5, 10), step(9, 11), step(13, 10), step(17, 9), step(20, 0)],
+    hitboxes: [
+      hit(awake ? 6 : 8, 33, awake ? 26 : 21, {
+        endFrame: awake ? 16 : 19, knockbackX: 1.2, hitstop: 7, hitstun: 25,
+      }),
+      echo(finish, 'heel', 29, awake, awake ? 2 : 7, {
+        requiresHit: true, knockbackX: awake ? 4 : 5, knockbackY: -5.8, launches: true,
+        hitstop: 12, impact: 'spiralKick', sfx: 'spiralFinish', sparkColor: awake ? '#ffbf36' : '#53dfff',
+      }),
+    ],
+  });
+}
+
+const swift = (trial: boolean) => form('normal', trial ? trialPalm(false) : swiftPalm, {
+  name: '体术', tip: trial ? '俯身划切、翻腕回击，侧踢接撑地翻踢' : '俯身划切、翻腕回击，转身侧踢接低掌，再撑地翻踢', reach: 36, stride: 0.8, power: 30,
   lights: ['苦无', '翻腕', '侧踢', '截步', '上段踢'], color: paletteP1.accentGlow,
   routes: {
     waveRise: skill('登阶', '分身追上挑空', 25, {
@@ -46,7 +66,7 @@ const swift = form('normal', swiftPalm, {
   specialNeutral: skill('影分身之术', '结印，分身跑入推掌，可接方向派生', 28, {
     echoRange: 134, followFrame: 15, hitboxes: [echo(10, 'push', 42, false, 0, { hitstun: 27 })],
   }),
-  specialForward: skill('螺旋丸', '持丸踏步突进，分身越肩补踢后可挑空', 40, {
+  specialForward: trial ? trialRush(false) : skill('螺旋丸', '持丸踏步突进，分身越肩补踢后可挑空', 40, {
     echoRange: 138, velocityEvents: [step(5, 10), step(9, 11), step(13, 10), step(17, 9), step(20, -5), step(25, 0)],
     launcherCancelFrame: 24, cancelEnd: 34,
     hitboxes: [hit(8, 33, 21, { endFrame: 19, knockbackX: 1.2, hitstop: 5 }), echo(24, 'heel', 29, false, 7, { hitstop: 5 })],
@@ -103,7 +123,7 @@ const swift = form('normal', swiftPalm, {
   }),
 });
 
-const paired = form('awakened', twinPalm, {
+const paired = (trial: boolean) => form('awakened', trial ? trialPalm(true) : twinPalm, {
   name: '六道', tip: '黑棒突刺接下扫，转身踢后挑起', reach: 35, stride: 1, power: 29,
   lights: ['黑棒', '扫膝', '高踢', '叠掌', '冲天'], color: burstPalette.accent,
   routes: {
@@ -125,7 +145,7 @@ const paired = form('awakened', twinPalm, {
   specialNeutral: skill('影分身·夹击', '正面冲掌，背后踢回', 29, {
     followFrame: 20, echoRange: 142, hitboxes: [echo(8, 'push', 23), echo(16, 'heel', 26, true)],
   }),
-  specialForward: skill('仙法·螺旋丸', '持丸加速突进，分身从背后踢回', 36, {
+  specialForward: trial ? trialRush(true) : skill('仙法·螺旋丸', '持丸加速突进，分身从背后踢回', 36, {
     echoRange: 146, velocityEvents: [step(4, 13), step(8, 14), step(12, 14), step(16, 7), step(17, 0)],
     launcherCancelFrame: 21, cancelEnd: 30,
     hitboxes: [hit(7, 36, 26, { endFrame: 16, knockbackX: 1.6, hitstop: 5 }), echo(21, 'heel', 29, true, 2, { knockbackX: 3.5, hitstop: 5 })],
@@ -173,13 +193,15 @@ const paired = form('awakened', twinPalm, {
   }),
 });
 
-export const ZHIYUAN_CONFIG = fighter({
+export const createZhiyuan = (trial: boolean) => fighter({
   id: 'zhiyuan', name: '纸鸢', title: '漩涡鸣人 · 忍界大战', theme: 'kite',
+  ...(trial && { trial: { combo: ['light1', 'light2', 'light3', 'light5'] } }),
   archetype: '影分身 · 螺旋丸', description: '分身协攻，螺旋丸突进。爆气后换黑棒与六道外衣。',
   maxHp: 950, walkSpeed: 3.5, jumpVelocity: -11.3, doubleJumpVelocity: -10,
   dashSpeed: 10.6, dashFrames: 10, hurtboxWidth: 24, hurtboxHeight: 48,
   paletteP1, burstPalette,
   paletteP2: { ...paletteP1, outfitPrimary: '#48bbf2', outfitShadow: '#245395', accent: '#ff6b7b', accentGlow: '#cdf7ff' },
-}, swift, paired, '六道仙人模式', '九喇嘛金焰过渡到六道外衣与求道玉', staging);
+}, swift(trial), paired(trial), '六道仙人模式', '九喇嘛金焰过渡到六道外衣与求道玉', staging);
 
+export const ZHIYUAN_CONFIG = createZhiyuan(false);
 export const ZHIYUAN = { config: ZHIYUAN_CONFIG, art, sounds };

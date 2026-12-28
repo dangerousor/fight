@@ -1,9 +1,9 @@
 import type { controlKeys } from '../engine/input';
 import type { GuideMoveId } from '../engine/types';
 
-export function moveCommands(k: ReturnType<typeof controlKeys>): [GuideMoveId, string][] {
+export function moveCommands(k: ReturnType<typeof controlKeys>, count: number): [GuideMoveId, string][] {
   return [
-    ['light1', `${k.attack} × 5`],
+    ['light1', `${k.attack} × ${count}`],
     ['drive', `连段 前+${k.attack}`],
     ['cross', `连段 后+${k.attack}`],
     ['upAttack', `${k.up}+${k.attack}`],

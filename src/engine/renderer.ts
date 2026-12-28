@@ -5,7 +5,7 @@ import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pi
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
 import { activeStrike, assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
 import { spiralPose } from './finishers';
-import { awakenedPose, fighterPalette } from './forms';
+import { awakenedPose, fighterForm, fighterPalette } from './forms';
 import { controlKeys } from './input';
 import { echoActor } from './poses';
 import type { SpriteBank } from './spriteSheet';
@@ -35,7 +35,8 @@ function behindFighters(v: VfxEntity): boolean {
   // Keep the silhouette visible through impact freezes and ground eruptions.
   return v.kind === 'dashAfterimage' || v.kind === 'groundCrack' || v.kind === 'dust' ||
     v.kind === 'flamePillar' || v.kind === 'explosion' || v.kind === 'windVortex' || v.kind === 'crossRift' ||
-    v.kind === 'moonBurst' || v.kind === 'skyRift' || v.kind === 'sageCrash' || v.kind === 'tailStorm';
+    v.kind === 'moonBurst' || v.kind === 'moonFracture' || v.kind === 'spiralKick' ||
+    v.kind === 'skyRift' || v.kind === 'sageCrash' || v.kind === 'tailStorm';
 }
 
 function activeSuperTheme(state: MatchState) {
@@ -223,12 +224,13 @@ export class PixelRenderer {
       if (!behindFighters(v)) {
         this.drawVfx(ctx, v, state);
       }
-      if (v.impact && v.frame <= 4) {
+      if (v.impact && v.kind !== 'blockSpark' && v.frame <= 4) {
         ctx.save();
         ctx.translate(v.x, v.y);
         ctx.scale(v.facing, 1);
-        ctx.rotate(v.impact.strikeAngle ?? (v.kind === 'moonBurst' ? (v.impact.rising ? -1 : 1) : -0.12));
-        const reach = v.impact.strikeAngle !== undefined ? 3 + v.impact.stop * 0.7 : 5 + v.impact.stop * 1.65;
+        const moon = v.kind === 'moonBurst' || v.kind === 'moonFracture';
+        ctx.rotate(v.impact.strikeAngle ?? (moon ? (v.impact.rising ? -1 : 1) : -0.12));
+        const reach = v.kind === 'moonFracture' ? 22 : v.impact.strikeAngle !== undefined ? 3 + v.impact.stop * 0.7 : 5 + v.impact.stop * 1.65;
         ctx.globalAlpha = (this.reducedMotion ? 0.4 : 1) * (5 - v.frame) / 4;
         ctx.fillStyle = '#fffef2';
         ctx.fillRect(-reach, -1, reach * 2, 2);
@@ -275,14 +277,12 @@ export class PixelRenderer {
       ctx.restore();
     }
 
-    const sprite = this.sprites.getFighterFrame(
-      f.config,
-      f.anim,
-      f.stateFrame,
-      f.useAltPalette,
-      awakenedPose(f),
-      f.currentMove
-    );
+    const awake = awakenedPose(f);
+    const thrown = f.config.trial && (f.state === 'knockdown' || (f.state === 'hurt' && !f.grounded))
+      ? fighterForm(f.config, awake).stances?.knockdown : undefined;
+    const sprite = thrown
+      ? this.sprites.getPoseFrame(f.config, thrown[f.grounded ? 2 : f.vy < 0 ? 0 : 1], f.useAltPalette, awake)
+      : this.sprites.getFighterFrame(f.config, f.anim, f.stateFrame, f.useAltPalette, awake, f.currentMove);
 
     ctx.save();
     ctx.translate(Math.round(f.x), Math.round(f.y));
@@ -566,10 +566,22 @@ export class PixelRenderer {
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = v.color;
         ctx.lineWidth = 2;
-        const r = (8 + t * 16) * v.scale;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.stroke();
+        const r = (8 + (this.reducedMotion && v.impact ? 0.45 : t) * 16) * v.scale;
+        if (v.impact) {
+          ctx.translate(cx, cy);
+          ctx.scale(v.facing, 1);
+          for (const distance of [r, r + 5]) {
+            ctx.beginPath();
+            ctx.arc(10, 0, distance, Math.PI - 1.14, Math.PI + 1.14);
+            ctx.stroke();
+            ctx.strokeStyle = '#e0f2fe';
+            ctx.lineWidth = 1;
+          }
+        } else {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         break;
       }
       case 'chargeVortex': {
@@ -1069,7 +1081,22 @@ export class PixelRenderer {
         for (const hb of f.currentMove.hitboxes) {
           if (activeStrike(f, defender, hb, state.hitstopFrames > 0)) {
             const r = getHitboxWorldRect(f, hb);
-            ctx.strokeRect(r.x, r.y, r.w, r.h);
+            if (r.stroke) {
+              const { from, to, radius } = r.stroke;
+              ctx.save();
+              ctx.beginPath();
+              if (from[0] === to[0] && from[1] === to[1]) {
+                ctx.arc(...from, radius, 0, 2 * Math.PI);
+              } else {
+                ctx.globalAlpha = 0.55;
+                ctx.lineCap = 'round';
+                ctx.lineWidth = 2 * radius;
+                ctx.moveTo(...from);
+                ctx.lineTo(...to);
+              }
+              ctx.stroke();
+              ctx.restore();
+            } else ctx.strokeRect(r.x, r.y, r.w, r.h);
           }
         }
       }
@@ -1078,6 +1105,16 @@ export class PixelRenderer {
     for (const p of state.projectiles) {
       const r = getProjectileRect(p);
       ctx.strokeRect(r.x, r.y, r.w, r.h);
+    }
+    // A spent single-hit wave has no live collider left on the contact frame.
+    if (state.hitstopFrames) {
+      ctx.setLineDash([3, 2]);
+      for (const v of state.vfx) {
+        const hit = v.impact;
+        if (!hit?.projectileBox || v.frame > hit.stop) continue;
+        const { x, y, w, h } = hit.projectileBox;
+        ctx.strokeRect(x, y, w, h);
+      }
     }
     ctx.restore();
   }

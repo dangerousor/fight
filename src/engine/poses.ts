@@ -32,7 +32,7 @@ export function contactLine(pose: FighterPose, part: StrikePart): [Joint, Joint]
 // No independent timer can tick through hitstop or survive a cancelled move.
 export function echoActor(f: FighterRuntime, hit: HitboxSpec) {
   const echo = hit.echo;
-  if (!echo || !f.target || !f.currentMove?.hitboxes.includes(hit)) return null;
+  if (!echo || !f.target || !f.currentMove?.hitboxes.includes(hit) || (hit.requiresHit && !f.moveConnected)) return null;
   const age = f.stateFrame - echo.track[0][0];
   const remaining = hit.endFrame + 7 - f.stateFrame;
   if (age < 0 || remaining < 0) return null;

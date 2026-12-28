@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FIGHTER_ROSTER } from '../../content/fighters';
+import { createDuelRosters, FIGHTER_ROSTER } from '../../content/fighters';
 import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
 import { MINGLV_CONFIG } from '../../content/fighters/minglv';
 import { SIHENG_CONFIG } from '../../content/fighters/siheng';
@@ -8,7 +8,7 @@ import { YANWU_CONFIG } from '../../content/fighters/yanwu';
 import { YAOLEI_CONFIG } from '../../content/fighters/yaolei';
 import { ZHEFENG_CONFIG } from '../../content/fighters/zhefeng';
 import { ZHIYUAN_CONFIG } from '../../content/fighters/zhiyuan';
-import { createMatchState, getHitboxWorldRect, getProjectileRect, resetForNextRound, stepMatch } from '../combat';
+import { createMatchState, getFighterHurtbox, getHitboxWorldRect, getProjectileRect, rectsOverlap, resetForNextRound, stepMatch } from '../combat';
 import { GRAB_END, THROW_IMPACT, VOLLEY_CAST, VOLLEY_RELEASE } from '../finishers';
 import { CONTROL_LAYOUTS, createEmptyInput, InputManager } from '../input';
 import { echoActor, poseIndex } from '../poses';
@@ -66,6 +66,188 @@ function advance(
   }
   return allEvents;
 }
+
+describe('local two-fighter comparison', () => {
+  const { current, trial } = createDuelRosters();
+  const [blade, palm] = trial;
+  const held = { attack: true, attackPressed: true };
+
+  it.each([
+    { name: '折锋', slot: 0, length: 3, edge: [93, 100] },
+    { name: '纸鸢', slot: 1, length: 4, edge: [70, 85] },
+  ])('$name finishes one held string at tip range and waits for a fresh press', ({ slot, length, edge }) => {
+    for (const awake of [false, true]) {
+      const old = makeFightingState(current[slot], current[1 - slot]);
+      old.fighters[0].burstFrames = awake ? BURST_FRAMES : 0;
+      advance(old, 110, held);
+      expect(old.fighters[0].moveSerial).toBe(1);
+      for (const side of [-1, 1]) {
+        const state = makeFightingState(trial[slot], trial[1 - slot]);
+        const [actor, target] = state.fighters;
+        actor.burstFrames = awake ? BURST_FRAMES : 0;
+        target.x = actor.x + side * edge[awake ? 1 : 0];
+        const sounds = advance(state, 110, held).map(e => e.sfx);
+        expect(actor.moveSerial).toBe(length);
+        expect(actor.comboCount).toBe(length);
+        expect(actor.currentMove).toBeNull();
+        expect(sounds.filter(sfx => sfx === 'groundImpact')).toHaveLength(1);
+        advance(state, 1);
+        advance(state, 1, held);
+        expect(actor.currentMove?.id).toBe('light1');
+      }
+    }
+  });
+
+  it('stops on release in hitstop and prioritizes a buffered direction over automatic continuation', () => {
+    const keyboard = new EventTarget();
+    vi.stubGlobal('window', keyboard);
+    const input = new InputManager('compact');
+    const key = (code: string, down: boolean, repeat = false) =>
+      keyboard.dispatchEvent(Object.assign(new Event(down ? 'keydown' : 'keyup'), { code, repeat }));
+    input.attach();
+    try {
+      for (const insert of [false, true]) {
+        const state = makeFightingState(blade, palm);
+        const [actor, target] = state.fighters;
+        target.x = actor.x + 34;
+        const tick = () => stepMatch(state, [input.pollSlot(0, !!state.hitstopFrames), createEmptyInput()],
+          (slot, action) => input.consumeBuffer(slot, action));
+        key('KeyF', true);
+        for (let i = 0; i < 12 && !state.hitstopFrames; i++) tick();
+        expect(state.hitstopFrames).toBeGreaterThan(1);
+        key('KeyF', false);
+        tick();
+        if (insert) {
+          key('KeyD', true);
+          key('KeyF', true);
+          tick();
+          key('KeyD', false);
+        }
+        const moves = new Set<string>();
+        for (let i = 0; i < 90; i++) {
+          tick();
+          if (actor.currentMove) moves.add(actor.currentMove.id);
+        }
+        expect([...moves]).toEqual(insert ? ['light1', 'drive', 'light2', 'light5'] : ['light1']);
+        input.clearAll();
+        key('KeyF', true, true);
+        tick();
+        expect(actor.currentMove).toBeNull();
+      }
+    } finally {
+      input.detach();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('rejects a jumping target in an empty corner of the diagonal cut, but hits along the tip', () => {
+    for (const gap of [58, 64]) {
+      const state = makeFightingState(blade, palm);
+      const [actor, target] = state.fighters;
+      actor.burstFrames = BURST_FRAMES;
+      target.x = actor.x + gap;
+      advance(state, 3, held, { jumpPressed: true });
+      const box = getHitboxWorldRect(actor, actor.currentMove!.hitboxes[0]);
+      expect(rectsOverlap(box, getFighterHurtbox(target))).toBe(true);
+      expect(actor.moveConnected).toBe(gap === 64);
+    }
+  });
+
+  it('launches on the single wave, sounds the landing once, and still permits a queued chase', () => {
+    const state = makeFightingState(blade, palm);
+    const [actor, target] = state.fighters;
+    target.x = actor.x + 195;
+    const opening = advance(state, 22, { specialPressed: true });
+    expect(opening.filter(e => e.sfx === 'moonCrash')).toHaveLength(1);
+    expect(target.grounded).toBe(false);
+    expect(target.state).toBe('hurt');
+    const hp = target.hp;
+    const flash = state.vfx.find(v => v.kind === 'moonFracture')!;
+    advance(state, state.hitstopFrames);
+    expect(flash.frame).toBeGreaterThan(1);
+    expect(target.stateFrame).toBe(0);
+    const tail = advance(state, 40);
+    expect(tail.filter(e => e.sfx === 'groundImpact')).toHaveLength(1);
+    expect(target.hp).toBe(hp);
+    expect(target.x - actor.x).toBeGreaterThan(260);
+
+    const chase = makeFightingState(blade, palm);
+    chase.fighters[1].x = chase.fighters[0].x + 120;
+    advance(chase, 3, { specialPressed: true });
+    advance(chase, 40, { right: true, specialPressed: true });
+    expect(chase.fighters[0].comboCount).toBe(2);
+  });
+
+  it('holds the first two cuts and launches on the third without stretching the three beats', () => {
+    const trace = (roster: typeof trial) => {
+      const state = makeFightingState(roster[0], roster[1]);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + 231;
+      const contacts = [];
+      for (let i = 0; i < 180; i++) {
+        advance(state, 1, { superPressed: i === 0 });
+        if (actor.comboCount > contacts.length) {
+          contacts.push({ frame: state.frameCount, grounded: target.grounded, stop: state.hitstopFrames });
+        }
+      }
+      return contacts;
+    };
+    const before = trace(current), after = trace(trial);
+    expect(after.map(c => c.grounded)).toEqual([true, true, false]);
+    expect(after.map(c => c.frame)).toEqual(before.map(c => c.frame));
+    expect(after[0].stop).toBeGreaterThan(before[0].stop);
+    expect(after[2].stop).toBeGreaterThan(after[0].stop);
+  });
+
+  it.each([0, BURST_FRAMES])('requires a clean palm hit for the echo, including after a late contact (burst %i)', (burst) => {
+    const rush = { specialPressed: true, right: true };
+    for (const gap of [130, 168]) {
+      const state = makeFightingState(palm, blade);
+      const [actor, target] = state.fighters;
+      actor.burstFrames = burst;
+      target.x = actor.x + gap;
+      const sounds = advance(state, 36, rush).map(e => e.sfx);
+      expect(sounds.filter(s => s === 'spiralHit' || s === 'spiralFinish')).toEqual(['spiralHit', 'spiralFinish']);
+      expect(target.vx * (burst ? -1 : 1)).toBeGreaterThan(0);
+    }
+    for (const block of [true, false]) {
+      const state = makeFightingState(palm, blade);
+      const [actor, target] = state.fighters;
+      actor.burstFrames = burst;
+      if (block) target.x = actor.x + 130;
+      const sounds = advance(state, 35, rush, { down: block }).map(e => e.sfx);
+      expect(sounds.includes('block')).toBe(block);
+      expect(sounds).not.toContain('echoIn');
+      expect(sounds).not.toContain('spiralFinish');
+      expect(actor.currentMove === null).toBe(block);
+      expect(actor.comboCount).toBe(0);
+    }
+  });
+
+  it('drops the follow-up on substitution or interruption and never kicks through the stage wall', () => {
+    const rush = { right: true, specialPressed: true };
+    for (const rescue of [{ dashPressed: true }, { assistPressed: true }]) {
+      const state = makeFightingState(palm, blade);
+      const [actor, target] = state.fighters;
+      target.x = actor.x + 34;
+      for (let i = 0; i < 16 && !actor.moveConnected; i++) advance(state, 1, i === 0 ? rush : {});
+      expect(actor.moveConnected).toBe(true);
+      advance(state, state.hitstopFrames);
+      const hp = target.hp;
+      const events = advance(state, 72, {}, rescue);
+      expect(events.some(e => e.sfx === 'spiralFinish')).toBe(false);
+      expect(target.hp).toBe(hp);
+    }
+    const wall = makeFightingState(palm, blade);
+    const [actor, target] = wall.fighters;
+    actor.burstFrames = BURST_FRAMES;
+    target.x = STAGE_RIGHT;
+    actor.x = target.x - 130;
+    advance(wall, 36, rush);
+    expect(actor.comboCount).toBe(2);
+    expect(target.vx).toBeGreaterThan(0);
+  });
+});
 
 describe('BVN 6-button fighting engine', () => {
   it('frames both fighters at every step of a retreat, side switch and double jump, clear of the HUD', () => {

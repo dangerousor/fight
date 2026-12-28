@@ -1,7 +1,7 @@
 import { ROYAL_RELEASE, TENSA_LIFT, TENSA_SPLIT } from '../../../engine/finishers';
 import { poseIndex } from '../../../engine/poses';
 import { GROUND_Y } from '../../../engine/types';
-import { drawBladeAction, drawBladeBurst, drawBladeSuper, drawGetsuga, drawRoyalCharge, drawRoyalImpact, drawRoyalWave } from './effects';
+import { drawBladeAction, drawBladeBurst, drawBladeSuper, drawGetsuga, drawMoonFracture, drawRoyalCharge, drawRoyalImpact, drawRoyalWave } from './effects';
 import { bodyBounds, type FighterArt } from '../module';
 import { paint } from './pose';
 
@@ -29,7 +29,7 @@ export const art: FighterArt = {
     royalGetsuga: drawRoyalWave,
   },
   impacts: {
-    moonBurst: drawBladeBurst, crossRift: drawBladeBurst,
+    moonBurst: drawBladeBurst, moonFracture: drawMoonFracture, crossRift: drawBladeBurst,
     royalCut: drawRoyalImpact, skyRift: drawRoyalImpact,
   },
   action(c, f, _opponent, still) {

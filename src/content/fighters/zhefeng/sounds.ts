@@ -21,6 +21,18 @@ const moonHit: SoundRecipe = (audio, now, sfx) => {
   if (heavy) audio.playTone(now + 0.075, 0.4, 'sine', 106, 32, 0.64);
 };
 
+const fracture: SoundRecipe = (audio, now, sfx) => {
+  const finish = sfx === 'moonCrash';
+  audio.playFilteredNoise(now, 0.068, 8200, 1120, 'bandpass', 0.88, 0.001);
+  audio.playTone(now, 0.15, 'triangle', finish ? 245 : 364, 54, 0.74, 0.002);
+  audio.playTone(now + 0.009, 0.24, 'sine', 2180, 1680, 0.19, 0.002);
+  audio.playFilteredNoise(now + 0.048, finish ? 0.39 : 0.21, 3900, 210, 'lowpass', 0.58);
+  if (finish) {
+    audio.playTone(now + 0.038, 0.4, 'sine', 132, 33, 0.81, 0.004);
+    audio.playFilteredNoise(now + 0.11, 0.22, 870, 3600, 'bandpass', 0.32, 0.05);
+  }
+};
+
 export const sounds: SoundBank = {
   bladeSwing: cue('挥刀', (audio, now) => {
     audio.playFilteredNoise(now, 0.145, 380, 3200, 'bandpass', 0.51);
@@ -41,6 +53,8 @@ export const sounds: SoundBank = {
   }),
   moonHit: cue('月牙命中', moonHit),
   moonBreak: cue('月牙爆裂', moonHit),
+  moonCut: cue('月牙截击', fracture),
+  moonCrash: cue('月牙碎裂', fracture),
   crossLock: cue('十字截停', (audio, now) => {
     audio.playTone(now, 0.18, 'triangle', 420, 84, 0.51, 0.003);
     audio.playTone(now + 0.012, 0.31, 'sine', 730, 1880, 0.23);

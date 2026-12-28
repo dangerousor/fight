@@ -1,3 +1,4 @@
+import { lightChain } from '../../engine/forms';
 import { contactLine, poseIndex } from '../../engine/poses';
 import type {
   FighterConfig, FighterForm, FighterPose, Footwork, HitboxSpec, Joint, MoveDef, MoveId, PoseTrack, ProjectileSpawnSpec, SfxId,
@@ -62,7 +63,7 @@ function strikeSound(hit: HitboxSpec, part: StrikePart, finish: boolean, sounds:
   return part === 'hand' || part === 'offHand' ? 'palmFinish' : 'bladeFinish';
 }
 
-function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack, sounds: Choreography['strikeSounds']): HitboxSpec {
+function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack, sounds: Choreography['strikeSounds'], trace: boolean): HitboxSpec {
   const track = hit.echo?.track ?? actor;
   if (hit.echo && (!(move.echoRange ?? move.targetRange) || track[0][0] >= hit.startFrame)) {
     throw new Error(`${move.displayName}: echo requires a target range and an approach`);
@@ -85,6 +86,7 @@ function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack, sounds: 
   const short = (part === 'shortEdge' || part === 'weapon') && !hit.echo && move.id !== 'light5';
   return {
     ...hit, endFrame,
+    ...(trace && { stroke: { from: a, to: b, radius } }),
     offsetX: (a[0] + b[0]) / 2, offsetY: (a[1] + b[1]) / 2,
     width: Math.abs(b[0] - a[0]) + 2 * radius, height: Math.abs(b[1] - a[1]) + 2 * radius,
     sfx: strikeSound(hit, part, move.id === 'light5', sounds),
@@ -95,8 +97,9 @@ function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack, sounds: 
 
 // Compile the contact poses once. The runtime, debug overlay and renderer
 // consequently use the same active frames, including a held impact drawing.
-function score(move: MoveDef, track: PoseTrack, staging: Staging, sounds: Choreography['strikeSounds']): MoveDef {
-  if (move.approachGap !== undefined && (!move.targetRange || move.approachGap < 0 || move.approachGap >= move.targetRange)) {
+function score(move: MoveDef, track: PoseTrack, staging: Staging, sounds: Choreography['strikeSounds'], trace: boolean): MoveDef {
+  const range = move.targetRange ?? move.echoRange;
+  if (move.approachGap !== undefined && (!range || move.approachGap < 0 || move.approachGap >= range)) {
     throw new Error(`${move.displayName}: invalid approach gap`);
   }
   if (!track?.length || track[0][0] !== 1 ||
@@ -117,7 +120,7 @@ function score(move: MoveDef, track: PoseTrack, staging: Staging, sounds: Choreo
   });
   return {
     ...move, track, projectiles, sfxEvents,
-    hitboxes: move.hitboxes.map((hit) => locateStrike(move, hit, track, sounds)),
+    hitboxes: move.hitboxes.map((hit) => locateStrike(move, hit, track, sounds, trace)),
     vfxEvents: move.vfxEvents?.filter((effect) => effect.kind !== 'hitSpark'),
   };
 }
@@ -133,9 +136,12 @@ export function choreograph(config: FighterConfig, normal: Choreography, awake: 
     // Redistribute the original travel over the active ticks, excluding the exit brake.
     const average = dash.reduce((sum, weight) => sum + weight, 0) / dash.length;
     form.footwork = { ...art.footwork, dash: dash.map(weight => weight / average) };
+    const chain = lightChain(config);
     for (const id of Object.keys(art.actions) as Array<keyof Choreography['actions']>) {
-      form.moves[id] = score(form.moves[id], art.actions[id], staging, art.strikeSounds);
+      const trace = !!config.trial && (chain.some(light => id === light) || id === 'specialForward');
+      form.moves[id] = score(form.moves[id], art.actions[id], staging, art.strikeSounds, trace);
     }
+    chain.forEach((id, i) => { form.moves[id].nextComboMove = chain[i + 1]; });
   }
   apply(config, normal);
   apply(config.awakened, awake);

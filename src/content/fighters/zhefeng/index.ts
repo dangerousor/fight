@@ -1,6 +1,6 @@
 import { ROYAL_RELEASE, SHELL_BREAK, TENSA_LIFT, TENSA_SPLIT } from '../../../engine/finishers';
 import type { FighterPalette } from '../../../engine/types';
-import { blackMoonFrames, heavyBlade, splitBlade, staging } from './frames';
+import { blackMoonFrames, heavyBlade, splitBlade, staging, trialBlade, trialMoonFrames } from './frames';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
 import { sounds } from './sounds';
@@ -14,9 +14,9 @@ const paletteP1: FighterPalette = {
   auraPrimary: steel, auraSecondary: '#fff8d2',
 };
 
-const longBlade = form('normal', heavyBlade, {
-  name: '斩月', tip: '拔刀探刺、横扫、反挑，低位截腰后举刀重劈', reach: 56, stride: -0.5, power: 36,
-  lights: ['探锋', '截膝', '背刃挑', '拦腰刺', '断脊'], color: steel,
+const longBlade = (trial: boolean, moons = trial ? trialMoonFrames : blackMoonFrames) => form('normal', trial ? trialBlade(false) : heavyBlade, {
+  name: '斩月', tip: trial ? '探刀、反挑，压身重劈' : '拔刀探刺、横扫、反挑，低位截腰后举刀重劈', reach: 56, stride: -0.5, power: 36,
+  lights: ['探锋', trial ? '反挑' : '截膝', '背刃挑', '拦腰刺', '断脊'], color: steel,
   routes: {
     waveRise: skill('月牙·上弦', '反挑，月牙斜上飞出', 23, {
       projectiles: [shot('bladeWave', steel, 4, 7, 46, { vy: -3, height: 29, knockbackY: -8, launches: true })],
@@ -33,8 +33,12 @@ const longBlade = form('normal', heavyBlade, {
     }),
   },
 }, {
-  specialNeutral: skill('月牙天冲', '拔刀快斩，月牙出手后可接方向技', 29, {
-    projectiles: [shot('bladeWave', steel, 10, 10.4, 53, { width: 33, height: 47, lifeFrames: 33, hitstop: 5 })],
+  specialNeutral: skill('月牙天冲', trial ? '月牙击飞，提前按前＋技能追斩' : '拔刀快斩，月牙出手后可接方向技', 29, {
+    projectiles: [shot('bladeWave', trial ? '#69dfff' : steel, 10, 10.4, 53, {
+      width: 33, height: 47, lifeFrames: 33, hitstop: trial ? 15 : 5,
+      ...(trial && { launches: true, knockbackY: -5.8, knockbackX: 5.6, hitstun: 27,
+        impact: 'moonFracture', impactSfx: 'moonCrash' }),
+    })],
   }),
   specialForward: skill('瞬步斩', '踏入劈落，命中可接挑空', 31, {
     velocityEvents: [step(5, 7.5), step(9, 2), step(11, 0)], launcherCancelFrame: 11, cancelEnd: 20,
@@ -58,19 +62,21 @@ const longBlade = form('normal', heavyBlade, {
     animation: 'advance', velocityEvents: [step(2, 5, 5)],
     hitboxes: [hit(3, 60, 58, { endFrame: 14, offsetY: -8, height: 49, knockdown: true, knockbackY: 12 })],
   }),
-  super1: skill('黑月牙天冲', '下劈、反挑，蓄力后以第三道月牙击飞', 135, {
+  super1: skill('黑月牙天冲', '下劈、反挑，蓄力后以第三道月牙击飞', trial ? 107 : 135, {
     superFreezeFrames: 32,
-    sfxEvents: [{ frame: 1, sfx: 'bladeGather', charge: true }, { frame: blackMoonFrames[2] - 29, sfx: 'bladeGather', charge: true }],
+    sfxEvents: [{ frame: 1, sfx: 'bladeGather', charge: true }, { frame: moons[2] - 29, sfx: 'bladeGather', charge: true }],
     projectiles: [
-      shot('blackGetsuga', '#ff324b', blackMoonFrames[0], 12, 28, {
-        width: 42, height: 59, lifeFrames: 51, hitstop: 6, hitstun: 43, knockbackX: 2.2,
+      shot('blackGetsuga', '#ff324b', moons[0], 12, 28, {
+        width: 42, height: 59, lifeFrames: 51, hitstop: trial ? 20 : 6, hitstun: trial ? 32 : 43, knockbackX: 2.2,
+        ...(trial && { impact: 'moonFracture', impactSfx: 'moonCut' }),
       }),
-      shot('blackGetsuga', '#ff324b', blackMoonFrames[1], 14, 28, {
-        width: 42, height: 68, lifeFrames: 44, hitstop: 7, hitstun: 60, knockbackX: 1.15, knockbackY: -5.6,
+      shot('blackGetsuga', '#ff324b', moons[1], 14, 28, {
+        width: 42, height: 68, lifeFrames: 44, hitstop: trial ? 21 : 7, hitstun: trial ? 52 : 60, knockbackX: 1.15, knockbackY: trial ? -1 : -5.6,
+        ...(trial && { impact: 'moonFracture', impactSfx: 'moonCut' }),
       }),
-      shot('blackGetsuga', '#ff324b', blackMoonFrames[2], 15, 82, {
-        width: 42, height: 72, lifeFrames: 41, hitstop: 11, knockdown: true, knockbackX: 9.5, knockbackY: -7.2,
-        impactSfx: 'moonBreak',
+      shot('blackGetsuga', '#ff324b', moons[2], 15, 82, {
+        width: 42, height: 72, lifeFrames: 41, hitstop: trial ? 23 : 11, knockdown: true, knockbackX: 9.5, knockbackY: -7.2,
+        impactSfx: trial ? 'moonCrash' : 'moonBreak', ...(trial && { impact: 'moonFracture' }),
       }),
     ],
   }),
@@ -99,9 +105,9 @@ const longBlade = form('normal', heavyBlade, {
   }),
 });
 
-const paired = form('awakened', splitBlade, {
-  name: '双斩月', tip: '短刃截击、长刃削腿，错手回切后双刃合势', reach: 41, stride: 1.6, power: 30,
-  lights: ['探短', '削胫', '折腕', '回锋', '断流'], color: ember,
+const paired = (trial: boolean) => form('awakened', trial ? trialBlade(true) : splitBlade, {
+  name: '双斩月', tip: trial ? '长刃踏进、短刃回切，双刃合势击飞' : '短刃截击、长刃削腿，错手回切后双刃合势', reach: 41, stride: 1.6, power: 30,
+  lights: [trial ? '踏锋' : '探短', trial ? '错切' : '削胫', '折腕', '回锋', '断流'], color: ember,
   routes: {
     waveRise: skill('双刀·升月', '长刃向上切出月牙', 23, {
       projectiles: [shot('bladeWave', ember, 4, 10, 47, { vy: -3, height: 31, knockbackY: -8, launches: true })],
@@ -145,7 +151,7 @@ const paired = form('awakened', splitBlade, {
     ],
   }),
   super1: skill('月牙十字冲·全力', '横纵合击，命中后十字停驻再爆开', 58, {
-    superFreezeFrames: 25, sfxEvents: [{ frame: 1, sfx: 'bladeGather', charge: true }],
+    superFreezeFrames: trial ? 18 : 25, sfxEvents: [{ frame: 1, sfx: 'bladeGather', charge: true }],
     projectiles: [shot('getsugaCross', ember, 24, 12, 76, {
       width: 72, height: 72, hitsRemaining: 2, hitIntervalFrames: 18, hold: { damage: 26, hitstop: 5, sfx: 'crossLock', impact: 'edgeSpark' },
       hitstop: 10, knockdown: true, knockbackX: 9, knockbackY: -6,
@@ -161,8 +167,9 @@ const paired = form('awakened', splitBlade, {
   }),
 });
 
-export const ZHEFENG_CONFIG = fighter({
+export const createZhefeng = (trial: boolean) => fighter({
   id: 'zhefeng', name: '折锋', title: '黑崎一护 · 千年血战篇', theme: 'blade',
+  ...(trial && { trial: { combo: ['light1', 'light2', 'light5'] } }),
   archetype: '斩月 · 月牙天冲', description: '拔刀挥出月牙。觉醒后短刀横划、长刀纵劈，合为十字冲。',
   maxHp: 1010, walkSpeed: 3.05, jumpVelocity: -10.6, doubleJumpVelocity: -9.3,
   dashSpeed: 9.6, dashFrames: 11, hurtboxWidth: 26, hurtboxHeight: 48,
@@ -170,6 +177,7 @@ export const ZHEFENG_CONFIG = fighter({
   paletteP2: { ...paletteP1, outfitPrimary: '#354b85', outfitShadow: '#172550', outfitSecondary: '#668bc2', accent: '#68e2fb' },
   burstPalette: { ...paletteP1, outfitPrimary: '#182136', outfitShadow: '#0a0e1a', outfitSecondary: '#39455d',
     accent: '#ae2725', auraPrimary: ember, auraSecondary: '#fff6ca' },
-}, longBlade, paired, '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲', staging);
+}, longBlade(trial), paired(trial), '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲', staging);
 
+export const ZHEFENG_CONFIG = createZhefeng(false);
 export const ZHEFENG = { config: ZHEFENG_CONFIG, art, sounds };

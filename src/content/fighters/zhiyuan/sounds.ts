@@ -27,6 +27,12 @@ export const sounds: SoundBank = {
     audio.playFilteredNoise(now, 0.18, 4400, 260, 'lowpass', 0.65, 0.002);
     audio.playTone(now + 0.008, 0.155, 'sine', 1100, 220, 0.24, 0.004);
   }),
+  spiralFinish: cue('旋风重踢', (audio, now) => {
+    audio.playFilteredNoise(now, 0.065, 6200, 1200, 'bandpass', 0.93, 0.001);
+    audio.playTone(now, 0.13, 'triangle', 327, 67, 0.75, 0.002);
+    audio.playTone(now + 0.017, 0.29, 'sine', 158, 37, 0.78, 0.004);
+    audio.playFilteredNoise(now + 0.04, 0.26, 620, 4800, 'bandpass', 0.55, 0.06);
+  }),
   shurikenThrow: cue('投掷', (audio, now) => {
     audio.playTone(now, 0.35, 'sine', 1930, 674, 0.19);
     for (let i = 0; i < 4; i++) {

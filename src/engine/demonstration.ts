@@ -1,10 +1,10 @@
 import { createMatchState, stepMatch } from './combat';
-import { fighterForm, followFrame } from './forms';
+import { fighterForm, followFrame, lightChain } from './forms';
 import { createEmptyInput } from './input';
 import { frameFighters } from './renderer';
 import { HISTORY_FRAMES, PracticeTape } from './replay';
 import {
-  BURST_FRAMES, LIGHT_CHAIN, type FighterConfig, type InputSnapshot, type MatchState, type MoveDef, type MoveId,
+  BURST_FRAMES, type FighterConfig, type InputSnapshot, type MatchState, type MoveDef, type MoveId,
 } from './types';
 
 export class DemonstrationError extends Error {}
@@ -77,7 +77,7 @@ export function demonstrate(live: MatchState, config: FighterConfig, awake: bool
     if (!actor.currentMove) throw failed('前置攻击未命中或错过接招窗口。');
   }
 
-  const priorLights = id === 'drive' || id === 'cross' ? 2 : LIGHT_CHAIN.findIndex((light) => light === id);
+  const priorLights = id === 'drive' || id === 'cross' ? 2 : lightChain(config).findIndex((light) => light === id);
   for (let i = 0; i < priorLights; i++) confirm(attack);
   if (id === 'airAttack' || id === 'airFollow' || id === 'airSpike') {
     confirm({ ...attack, up: true });
@@ -101,6 +101,7 @@ export function demonstrate(live: MatchState, config: FighterConfig, awake: bool
     throw failed('未能通过实际输入打出这一招。');
   }
   // A projectile or a held hit can resolve after the actor is free to move again.
-  while (actor.currentMove || state.projectiles.length || state.hitstopFrames || state.vfx.some((v) => v.impact)) tick();
+  while (actor.currentMove || state.projectiles.length || state.hitstopFrames || state.vfx.some((v) => v.impact) ||
+      (config.trial && (!target.grounded || state.vfx.some(v => v.kind === 'groundCrack')))) tick();
   return { tape, cue };
 }

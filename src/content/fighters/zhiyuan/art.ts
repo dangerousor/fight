@@ -4,7 +4,7 @@ import { echoActor, poseIndex } from '../../../engine/poses';
 import type { SpriteBank } from '../../../engine/spriteSheet';
 import { GROUND_Y, type FighterRuntime } from '../../../engine/types';
 import { drawChakraCloak, drawHeldChakra, drawShurikenShot, drawSmoke, drawVortex } from './chakraArt';
-import { drawFormationSuper, drawSpiralImpact, drawVolley } from './effects';
+import { drawFormationSuper, drawSpiralImpact, drawSpiralKick, drawVolley } from './effects';
 import { drawTrace } from '../../finisherArt';
 import { drawFighterSprite } from '../../pixelPainter';
 import { bodyBounds, type FighterArt } from '../module';
@@ -39,7 +39,7 @@ export const art: FighterArt = {
     tailedShuriken: drawVolley,
   },
   impacts: {
-    windVortex: drawVortex, windCut: drawVortex, spiralBurst: drawVortex,
+    windVortex: drawVortex, windCut: drawVortex, spiralBurst: drawVortex, spiralKick: drawSpiralKick,
     tailStorm: drawSpiralImpact, sageCrash: drawSpiralImpact,
   },
   aura(c, f, _frame, still) {

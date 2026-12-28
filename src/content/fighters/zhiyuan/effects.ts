@@ -115,6 +115,29 @@ export function drawVolley(c: Ink, p: ProjectileEntity, _frame: number, still: b
   drawTailStar(c, p.volley.index, p.width / 2, still ? 0 : age);
 }
 
+export function drawSpiralKick(c: Ink, v: VfxEntity, t: number, still: boolean) {
+  impactOrigin(c, v, t, still);
+  const lift = still ? 0.45 : ease(t);
+  c.rotate(-0.88);
+  glow(c, 0, 0, 44, v.color, 0.62);
+  for (let i = 0; i < 3; i++) {
+    const r = 10 + lift * (14 + i * 10);
+    const spin = lift * 3 + i * 2;
+    const x = (i - 1) * 14 * lift;
+    c.save();
+    c.translate(x, 0);
+    arc(c, v.color, r * 0.52, r, spin, (1 - t) * 5);
+    arc(c, white, r * 0.52, r, spin + 0.18, (1 - t) * 1.7);
+    c.restore();
+  }
+  if (still) return;
+  for (let i = -3; i <= 3; i++) {
+    const x = (72 - Math.abs(i) * 10) * lift;
+    const y = i * lift * 11;
+    polygon(c, i % 2 ? v.color : white, x - 37 * (1 - t), y * 0.5 - 2, x, y, x - 27 * (1 - t), y * 0.5 + 2);
+  }
+}
+
 function spiralImpact(c: Ink, t: number, storm: boolean, still: boolean) {
   const open = ease(t * 2.5);
   const r = (storm ? 105 : 86) * open;

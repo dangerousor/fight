@@ -1,13 +1,12 @@
-import { FIGHTER_ROSTER, getFighterById, sounds } from '../content/fighters';
+import { getFighterById, sounds } from '../content/fighters';
 import { stepMatch } from '../engine/combat';
 import { demonstrate, DemonstrationError } from '../engine/demonstration';
-import { awakenedPose, fighterForm } from '../engine/forms';
+import { awakenedPose, fighterForm, lightChain } from '../engine/forms';
 import { controlKeys } from '../engine/input';
 import { frameFighters, type PixelRenderer } from '../engine/renderer';
 import type { PracticeTape } from '../engine/replay';
-import { LIGHT_CHAIN } from '../engine/types';
 import type {
-  CombatEvent, ControlLayoutId, FighterRuntime, FighterStateKind, InputSnapshot, MatchState,
+  CombatEvent, ControlLayoutId, FighterConfig, FighterRuntime, FighterStateKind, InputSnapshot, MatchState,
 } from '../engine/types';
 import { moveCommands } from './moveCommands';
 
@@ -143,12 +142,12 @@ export class PracticeReview {
 
   constructor(
     private live: MatchState, private history: PracticeTape, private layout: ControlLayoutId,
-    private stopSound: () => void,
+    private stopSound: () => void, private roster: readonly FighterConfig[],
   ) {
     const ui = this.ui;
     this.boxes = live.showHitboxes;
     this.recent = recentCue(history);
-    for (const config of FIGHTER_ROSTER) ui.fighter.add(new Option(config.name, config.id));
+    for (const config of this.roster) ui.fighter.add(new Option(config.name, config.id));
     ui.fighter.value = live.fighters[0].config.id;
     ui.form.value = live.fighters[0].burstFrames ? 'awake' : 'normal';
     this.fillMoves();
@@ -171,9 +170,10 @@ export class PracticeReview {
 
   private fillMoves(): void {
     const { fighter, form, move } = this.ui;
-    const config = getFighterById(fighter.value);
+    const config = getFighterById(fighter.value, this.roster);
     const awake = form.value === 'awake';
     const moves = fighterForm(config, awake).moves;
+    const chain = lightChain(config);
     const previous = move.value || 'light5';
     const k = controlKeys(this.layout, 0);
     move.replaceChildren();
@@ -184,9 +184,9 @@ export class PracticeReview {
       return options;
     };
     let section = group('普攻与连段');
-    for (const [id, command] of moveCommands(k)) {
+    for (const [id, command] of moveCommands(k, chain.length)) {
       if (id === 'light1') {
-        LIGHT_CHAIN.forEach((key, i) => section.append(new Option(`${k.attack} × ${i + 1}　${moves[key].displayName}`, key)));
+        chain.forEach((key, i) => section.append(new Option(`${k.attack} × ${i + 1}　${moves[key].displayName}`, key)));
         continue;
       }
       if (id === 'specialNeutral') section = group('技能与派生');
@@ -195,7 +195,9 @@ export class PracticeReview {
       const action = id === 'burst' ? config.moves.burst : moves[id];
       section.append(new Option(`${command}　${action.displayName}`, id));
     }
-    move.value = previous === 'burst' && awake ? 'specialNeutral' : previous;
+    if (previous === 'burst' && awake) move.value = 'specialNeutral';
+    else if (previous.startsWith('light') && !chain.some(id => id === previous)) move.value = 'light5';
+    else move.value = previous;
   }
 
   setLayout(layout: ControlLayoutId): void {
@@ -224,7 +226,7 @@ export class PracticeReview {
     }
     let tape = this.history, cue = this.recent ?? tape.first;
     if (demo) {
-      const config = getFighterById(ui.fighter.value);
+      const config = getFighterById(ui.fighter.value, this.roster);
       const awake = ui.form.value === 'awake';
       const move = Object.values(fighterForm(config, awake).moves).find((m) => m.id === ui.move.value);
       if (!move) throw new Error(`${config.name}：未找到招式 ${ui.move.value}`);

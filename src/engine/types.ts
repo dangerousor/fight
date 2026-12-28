@@ -26,6 +26,7 @@ export type AiDifficulty = 'easy' | 'normal' | 'hard';
 export type ControlLayoutId = 'classic' | 'compact';
 
 export const LIGHT_CHAIN = ['light1', 'light2', 'light3', 'light4', 'light5'] as const;
+export type LightId = typeof LIGHT_CHAIN[number];
 
 export type FighterAnimKey =
   | 'idle'
@@ -37,7 +38,7 @@ export type FighterAnimKey =
   | 'hurt'
   | 'knockdown'
   | 'dash'
-  | typeof LIGHT_CHAIN[number]
+  | LightId
   | 'drive'
   | 'cross'
   | 'upAttack'
@@ -74,7 +75,7 @@ export type FighterStateKind =
   | 'defeat';
 
 export type MoveId =
-  | typeof LIGHT_CHAIN[number]
+  | LightId
   | 'drive'
   | 'cross'
   | 'upAttack'
@@ -111,6 +112,8 @@ export type SfxId =
   | 'bladeGather'
   | 'moonHit'
   | 'moonBreak'
+  | 'moonCrash'
+  | 'moonCut'
   | 'bladeSplit'
   | 'crossWave'
   | 'crossLock'
@@ -124,6 +127,7 @@ export type SfxId =
   | 'spiralCharge'
   | 'windRise'
   | 'spiralHit'
+  | 'spiralFinish'
   | 'windCut'
   | 'shurikenThrow'
   | 'vortexHit'
@@ -272,10 +276,18 @@ export interface EchoStrike {
   drop?: number;
 }
 
+export interface StrikeStroke {
+  from: Joint;
+  to: Joint;
+  radius: number;
+}
+
 export interface HitboxSpec {
   id: string;
   /** An authored area relative to this origin, rather than a limb traced from the contact pose. */
   anchor?: 'fighter' | 'target' | 'skyCore';
+  /** When present, the rectangle only bounds this rounded strike path. */
+  stroke?: StrikeStroke;
   requiresHit?: boolean;
   startFrame: number;
   endFrame: number;
@@ -368,9 +380,11 @@ export type ImpactKind =
   | 'ember'
   | 'infinity'
   | 'moonBurst'
+  | 'moonFracture'
   | 'windCut'
   | 'crossRift'
   | 'spiralBurst'
+  | 'spiralKick'
   | 'windVortex'
   | 'royalCut'
   | 'skyRift'
@@ -451,6 +465,7 @@ export interface MoveDef {
   launcherCancelFrame?: number;
   followFrame?: number;
   crossOnHitFrame?: number;
+  guardRecoil?: { frame: number; speed: number };
   velocityEvents?: VelocityEvent[];
   hitboxes: HitboxSpec[];
   projectiles?: ProjectileSpawnSpec[];
@@ -484,6 +499,8 @@ export interface FighterForm {
 
 export interface FighterConfig extends FighterForm {
   id: string;
+  /** Opt-in comparison kit. Both forms share the same route and use the authored finisher. */
+  trial?: { combo: readonly ['light1', 'light2', ...LightId[], 'light5'] };
   name: string;
   title: string;
   archetype: string;
@@ -636,6 +653,7 @@ export interface VfxEntity {
     strikeAngle?: number;
     high?: boolean;
     projectile?: ProjectileKind;
+    projectileBox?: Readonly<Rect>;
     rising: boolean;
   };
   fighterSlot?: PlayerSlot;

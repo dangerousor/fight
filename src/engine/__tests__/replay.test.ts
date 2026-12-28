@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
-import { FIGHTER_ROSTER, getFighterById } from '../../content/fighters';
+import { createDuelRosters, FIGHTER_ROSTER, getFighterById } from '../../content/fighters';
 import { createMatchState, stepMatch } from '../combat';
 import { demonstrate, DemonstrationError } from '../demonstration';
 import { fighterForm } from '../forms';
@@ -8,10 +8,10 @@ import { createEmptyInput } from '../input';
 import { HISTORY_FRAMES, PracticeTape } from '../replay';
 import type { InputSnapshot, MatchState } from '../types';
 
-function practice() {
+function practice(p1Config = getFighterById('zhiyuan'), p2Config = getFighterById('zhefeng')) {
   return createMatchState({
     mode: 'training', aiDifficulty: 'normal',
-    p1Config: getFighterById('zhiyuan'), p2Config: getFighterById('zhefeng'),
+    p1Config, p2Config,
     p1Assist: XUANFENG_ASSIST, p2Assist: PANYAN_ASSIST,
   });
 }
@@ -22,6 +22,26 @@ function serialize(state: MatchState) {
 }
 
 describe('practice recordings', () => {
+  it('keeps the trial kit and held attack when rewinding across the finisher and replaying a different clip', () => {
+    const { trial: [blade, palm] } = createDuelRosters();
+    const state = practice(palm, blade);
+    state.fighters[1].x = state.fighters[0].x + 34;
+    const tape = new PracticeTape();
+    for (let i = 0; i < 45; i++) {
+      const pair: [InputSnapshot, InputSnapshot] = [{ ...createEmptyInput(), attack: true, attackPressed: i === 0 }, createEmptyInput()];
+      tape.record(state, pair, stepMatch(state, pair));
+    }
+    const live = serialize(state);
+    const demo = demonstrate(state, blade, true, 'light5');
+    expect(demo.tape.restore(demo.cue - 1).fighters[0].currentMove).toBe(blade.awakened.moves.light2);
+    expect(demo.tape.restore(demo.cue).fighters[0].currentMove).toBe(blade.awakened.moves.light5);
+    const restored = tape.restore(tape.last);
+    expect(restored.fighters[0].currentMove).toBe(palm.moves.light5);
+    expect(restored.fighters[0].comboCount).toBe(4);
+    expect(serialize(restored)).toBe(live);
+    expect(serialize(state)).toBe(live);
+  });
+
   it('keeps the speed curve and afterimages of a dash started on the last awakened frame', () => {
     const config = getFighterById('yanwu');
     const state = createMatchState({

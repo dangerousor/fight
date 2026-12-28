@@ -272,6 +272,50 @@ export const twinPalm: Choreography = {
   },
 };
 
+export function trialPalm(awake: boolean): Choreography {
+  const base = awake ? twinPalm : swiftPalm;
+  const drive = rasengan(palm([3, -11], [18, -19], [21, -2], [-17, -8], [30, -17], [-9, -30], 20), awake ? 12 : 10);
+  const runStep = { ...drive, ...drivingStep, offHand: [-8, -14] as const };
+  const brace = palm([-5, -11], [-4, -23], [17, -1], [-13, -1], [9, -22], [6, -28], -6);
+  const thrown = recoil(palm([-3, -16], [-18, -24], [15, -12], [6, -4], [0, -34], [-23, -10], -12));
+  return {
+    ...base,
+    comboStops: awake ? [3, 4, 5, 3, 13] : [3, 4, 5, 2, 12],
+    beats: [
+      awake ? { steps: [stride(1, 8), stride(3, 1)], push: 1.7, link: 1, sound: 'staffHit' } : base.beats[0],
+      { ...base.beats[1], steps: [stride(1, 6.5), stride(4, 3), stride(6, 0)] },
+      { ...base.beats[2], steps: [stride(1, 6.8), stride(4, 4), stride(6, 0)] },
+      base.beats[3], base.beats[4],
+    ],
+    stances: {
+      ...base.stances,
+      hurt: [flinch, recoil(palm([0, -12], [6, -23], [16, -1], [-12, -1], [10, -18], [6, -27], -7)), recoil(fold)],
+      knockdown: [thrown, recoil({ ...thrown, frontFoot: [12, -26], backFoot: [17, -12] }), down],
+    },
+    actions: {
+      ...base.actions,
+      light1: awake
+        ? [[1, braceRod], [3, stab, 'weapon'], [7, rod(reach, [53, -16])], [11, sageLow]]
+        : [[1, kunai(sprint, [-17, -20])], [4, cut, 'weapon'], [7, kunai(reach, [46, -16])], [11, armed]],
+      light2: awake
+        ? [[1, rod(step, [22, -11])], [3, braceRod], [5, kneel, 'weapon'], [9, skid], [14, sage]]
+        : [[1, turn], [4, backFist, 'offHand'], [8, spin], [13, ready]],
+      light3: awake
+        ? [[1, spin], [3, chamber], [5, kick, 'frontFoot'], [9, heel], [13, sageLow]]
+        : [[1, spin], [4, chamber], [6, turnKick, 'frontFoot'], [10, halfTurn], [15, ready]],
+      light5: awake
+        ? [[1, plant], [4, windup], [6, rise], [7, pushOff, 'hand'], [12, sky], [17, lift], [23, sage]]
+        : [[1, halfTurn], [4, handPlant], [8, flipKick, 'frontFoot'], [13, handPlant], [17, skid], [23, armed]],
+      specialForward: [
+        [1, rasengan(gather, 3)], [3, rasengan(windup, 6)], [awake ? 5 : 6, rasengan(lean, 8)],
+        [awake ? 6 : 8, drive, 'chakra'], [awake ? 9 : 11, runStep], [awake ? 12 : 14, drive], [awake ? 15 : 17, runStep],
+        [awake ? 17 : 20, plant], [awake ? 21 : 24, skid], [awake ? 25 : 28, brace],
+        [awake ? 30 : 33, ready], [awake ? 35 : 38, awake ? sage : armed],
+      ],
+    },
+  };
+}
+
 export const staging: Staging = {
   burst: [
     [1, fold], [3, seal], [4, { ...seal, kurama: true }], [8, { ...sky, kurama: true }],

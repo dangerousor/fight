@@ -254,7 +254,8 @@ export class InputManager {
     if (this.isBoundCode(e.code)) {
       e.preventDefault();
     }
-    this.heldCodes.add(e.code);
+    // A repeat from a key held across a restart isn't a new press.
+    if (!e.repeat) this.heldCodes.add(e.code);
   }
 
   private handleKeyUp(e: KeyboardEvent): void {

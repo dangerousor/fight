@@ -1,9 +1,9 @@
 import { ASSIST_ROSTER, getAssistById } from '../content/assists';
-import { FIGHTER_ROSTER, fighterArt, getFighterById, sounds } from '../content/fighters';
+import { createDuelRosters, FIGHTER_ROSTER, fighterArt, getFighterById, sounds } from '../content/fighters';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y, SPRITE_H, SPRITE_W } from '../content/pixelPainter';
 import { AiController } from '../engine/ai';
 import { createMatchState, stepMatch } from '../engine/combat';
-import { fighterForm } from '../engine/forms';
+import { fighterForm, lightChain } from '../engine/forms';
 import { CONTROL_LAYOUTS, controlKeys, InputManager } from '../engine/input';
 import { PixelRenderer } from '../engine/renderer';
 import { PracticeTape } from '../engine/replay';
@@ -43,6 +43,7 @@ export class FightGameApp {
   private soundToggleBtn!: HTMLButtonElement;
   private pauseBtn!: HTMLButtonElement;
   private reviewBtn!: HTMLButtonElement;
+  private duelBar?: HTMLElement;
   private movelistBtn!: HTMLButtonElement;
   private homeBtn!: HTMLButtonElement;
 
@@ -55,8 +56,11 @@ export class FightGameApp {
   private screen: ScreenKind = 'title';
   private selectedMode: GameMode = 'ai';
   private aiDifficulty: AiDifficulty = 'normal';
-  private p1FighterId = FIGHTER_ROSTER[0].id;
-  private p2FighterId = FIGHTER_ROSTER[1].id;
+  private readonly duel = import.meta.env.DEV && new URLSearchParams(location.search).get('duel') === '1'
+    ? createDuelRosters() : undefined;
+  private roster = this.duel?.current ?? FIGHTER_ROSTER;
+  private p1FighterId = this.roster[0].id;
+  private p2FighterId = this.roster[1].id;
   private p1AssistId = ASSIST_ROSTER[0].id;
   private p2AssistId = ASSIST_ROSTER[1].id;
 
@@ -80,8 +84,14 @@ export class FightGameApp {
     this.mountDom();
     this.input.attach();
     window.addEventListener('keydown', this.handleShortcut);
-    this.renderTitleOverlay();
-    this.updateToolbarAndKeybar();
+    if (this.duel) {
+      this.mountDuelBar();
+      this.selectedMode = 'training';
+      this.startBattle();
+    } else {
+      this.renderTitleOverlay();
+      this.updateToolbarAndKeybar();
+    }
     this.startLoop();
   }
 
@@ -179,6 +189,35 @@ export class FightGameApp {
     this.reviewBtn.addEventListener('click', () => this.toggleReview());
   }
 
+  private mountDuelBar(): void {
+    const duel = this.duel;
+    if (!duel) return;
+    const bar = document.createElement('section');
+    bar.className = 'duel-bar';
+    bar.setAttribute('aria-label', '两人手感对照');
+    bar.innerHTML = `
+      <div><strong data-match></strong><span data-hint></span></div>
+      <button class="pixel-btn" data-swap type="button">交换角色</button>
+      <button class="pixel-btn" data-mode type="button" title="切换模式并重开"></button>
+      <button class="pixel-btn active" data-switch type="button"></button>`;
+    this.root.querySelector('.brand-badge')!.setAttribute('aria-live', 'polite');
+    bar.addEventListener('click', () => this.sound.unlock());
+    bar.querySelector<HTMLButtonElement>('[data-swap]')!.onclick = () => {
+      [this.p1FighterId, this.p2FighterId] = [this.p2FighterId, this.p1FighterId];
+      this.startBattle();
+    };
+    bar.querySelector<HTMLButtonElement>('[data-mode]')!.onclick = () => {
+      this.selectedMode = this.selectedMode === 'training' ? 'pvp' : 'training';
+      this.startBattle();
+    };
+    bar.querySelector<HTMLButtonElement>('[data-switch]')!.onclick = () => {
+      this.roster = this.roster === duel.trial ? duel.current : duel.trial;
+      this.startBattle();
+    };
+    this.canvas.parentElement!.before(bar);
+    this.duelBar = bar;
+  }
+
   private toggleReview(): void {
     if (!this.history || !this.match) return;
     this.sound.unlock();
@@ -196,7 +235,7 @@ export class FightGameApp {
     } else {
       this.input.detach();
       this.modalOverlay.classList.add('hidden');
-      this.review = new PracticeReview(this.match, this.history, this.input.getLayout(), () => this.sound.stopAll());
+      this.review = new PracticeReview(this.match, this.history, this.input.getLayout(), () => this.sound.stopAll(), this.roster);
       this.keyGuideBar.before(this.review.element);
     }
     this.updateToolbarAndKeybar();
@@ -254,6 +293,25 @@ export class FightGameApp {
     this.reviewBtn.setAttribute('aria-expanded', String(!!this.review));
     this.pauseBtn.hidden = this.movelistBtn.hidden = this.keyGuideBar.hidden = !!this.review;
 
+    const bar = this.duelBar;
+    if (bar && this.duel) {
+      bar.hidden = !!this.review || this.screen !== 'battle';
+      const trial = this.roster === this.duel.trial;
+      const practice = this.selectedMode === 'training';
+      const fighter = getFighterById(this.p1FighterId, this.roster);
+      const awake = !!this.match?.fighters[0].burstFrames;
+      const k = controlKeys(layoutMeta.id, 0);
+      const normal = trial ? `按住 ${k.attack} 打 ${lightChain(fighter).length} 段` : `连按 ${k.attack} 打 5 段`;
+      const skill = fighter.id === 'zhefeng' ? `${k.special} ${awake ? '十字冲' : '月牙'} · ${k.superBtn} 必杀`
+        : `走近后按前＋${k.special} ${awake ? '夹击' : '持丸突进'}`;
+      const power = awake ? '觉醒中，必杀一格' : `满气 ${k.attack}+${k.jump} 爆气`;
+      this.root.querySelector('.brand-badge')!.textContent = trial ? '试打版' : '现版';
+      bar.querySelector('[data-match]')!.textContent = practice ? '自由练习' : '本地双人';
+      bar.querySelector('[data-hint]')!.textContent = `1P ${fighter.name}　贴身${normal} · ${skill} · ${power}`;
+      bar.querySelector('[data-mode]')!.textContent = practice ? '本地双人' : '自由练习';
+      bar.querySelector('[data-switch]')!.textContent = `切到${trial ? '现版' : '试打版'}并重开`;
+    }
+
     this.keyGuideBar.innerHTML = `
       <div class="key-guide-side">
         <span class="p1-dot">1P</span>
@@ -271,6 +329,10 @@ export class FightGameApp {
   }
 
   private goToTitle(): void {
+    if (this.duel) {
+      location.assign(location.pathname);
+      return;
+    }
     if (this.review) this.toggleReview();
     this.sound.stopAll();
     this.history = undefined;
@@ -371,7 +433,7 @@ export class FightGameApp {
         data-portrait-fighter="${id}:${slot}" data-awakened="${awakened}"></canvas>`;
 
     const renderFighterCards = (slot: PlayerSlot) =>
-      FIGHTER_ROSTER.map((f) => {
+      this.roster.map((f) => {
         const selected = slot === 0 ? this.p1FighterId === f.id : this.p2FighterId === f.id;
         return `
           <button class="fighter-choice" data-pick-fighter="${slot}:${f.id}" type="button" aria-pressed="${selected}"
@@ -398,7 +460,7 @@ export class FightGameApp {
 
     const p2Label = this.selectedMode === 'ai' ? '2P（AI 对手）' : this.selectedMode === 'training' ? '2P（木桩对手）' : '2P 玩家';
     const renderSide = (slot: PlayerSlot) => {
-      const fighter = getFighterById(slot === 0 ? this.p1FighterId : this.p2FighterId);
+      const fighter = getFighterById(slot === 0 ? this.p1FighterId : this.p2FighterId, this.roster);
       const label = slot === 0 ? '1P 玩家' : p2Label;
       return `
         <section class="player-select-box p${slot + 1}" aria-label="${label}">
@@ -456,7 +518,7 @@ export class FightGameApp {
     // Paint crisp pixel portraits onto preview canvases
     this.selectOverlay.querySelectorAll<HTMLCanvasElement>('[data-portrait-fighter]').forEach((c) => {
       const [id, slotStr] = c.dataset.portraitFighter!.split(':');
-      const fighter = getFighterById(id);
+      const fighter = getFighterById(id, this.roster);
       const useAlt = slotStr === '1' && this.p1FighterId === id;
       const frame = this.sprites.getFighterFrame(fighter, 'idle', 0, useAlt, c.dataset.awakened === 'true');
       const pctx = c.getContext('2d')!;
@@ -527,6 +589,10 @@ export class FightGameApp {
 
   private startBattle(): void {
     if (import.meta.env.DEV) this.meter?.reset();
+    if (this.duel) {
+      this.accumulator = 0;
+      this.lastTime = performance.now();
+    }
     this.history = this.selectedMode === 'training' ? new PracticeTape() : undefined;
     this.sound.stopAll();
     this.screen = 'battle';
@@ -539,8 +605,8 @@ export class FightGameApp {
     this.match = createMatchState({
       mode: this.selectedMode,
       aiDifficulty: this.aiDifficulty,
-      p1Config: getFighterById(this.p1FighterId),
-      p2Config: getFighterById(this.p2FighterId),
+      p1Config: getFighterById(this.p1FighterId, this.roster),
+      p2Config: getFighterById(this.p2FighterId, this.roster),
       p1Assist: getAssistById(this.p1AssistId),
       p2Assist: getAssistById(this.p2AssistId),
     });
@@ -589,21 +655,24 @@ export class FightGameApp {
   private renderMoveListModal(): void {
     const layout = this.input.getLayout();
     const renderCol = (slot: PlayerSlot) => {
-      const f = getFighterById(slot === 0 ? this.p1FighterId : this.p2FighterId);
+      const f = getFighterById(slot === 0 ? this.p1FighterId : this.p2FighterId, this.roster);
       const awakened = this.screen === 'battle' && !!this.match?.fighters[slot].burstFrames;
       const form = fighterForm(f, awakened);
       const k = controlKeys(layout, slot);
       const isLeft = this.screen === 'battle' && this.match
         ? this.match.fighters[slot].x <= this.match.fighters[slot === 0 ? 1 : 0].x
         : slot === 0;
-      const commands = moveCommands(k);
+      const count = lightChain(f).length;
+      const combo = count === 3 ? '三连' : count === 4 ? '四连' : '五连';
+      const commands = moveCommands(k, count);
       const chain = `${k.attack} › ${k.attack}`;
+      const remaining = count === 3 ? k.attack : `${k.attack} × ${count - 2}`;
       return `
         <div class="movelist-col ${f.theme}">
           <h4>${slot + 1}P · ${f.name} · ${awakened ? '觉醒' : '常态'} <span>前 ${isLeft ? k.right : k.left}　后 ${isLeft ? k.left : k.right}</span></h4>
           <div class="move-basics">${k.down} 格挡 · ${k.jump} 跳跃／二段跳 · ${k.dash} 瞬步／替身 · ${k.assist} 援护</div>
           <div class="combo-routes">
-            <strong>换边</strong><span>${chain} › 前+${k.attack} › 后+${k.attack} › ${k.attack} × 3</span>
+            <strong>换边</strong><span>${chain} › 前+${k.attack} › 后+${k.attack} › ${remaining}</span>
             <strong>空连</strong><span>${chain} › ${k.up}+${k.attack} › ${k.jump} 追击 › ${k.attack} × 2 › ${k.down}+${k.attack}</span>
             <strong>追击</strong><span>${k.special} › 前+${k.special} › ${k.up}+${k.attack} › ${k.jump} 追击</span>
             <strong>一格</strong><span>${chain} › 前+${k.special} › ${k.superBtn}</span>
@@ -617,7 +686,7 @@ export class FightGameApp {
             return `
               <div class="move-row">
                 <span class="move-input">${input}</span>
-                <strong>${id === 'light1' ? `${move.displayName}五连` : move.displayName}${cost}</strong>
+                <strong>${move.displayName}${id === 'light1' ? combo : ''}${cost}</strong>
                 <span class="move-desc">${move.groundOnly && move.ultimate ? '地面：' : ''}${tip}</span>
               </div>`;
           }).join('')}
@@ -635,7 +704,7 @@ export class FightGameApp {
 
         <div class="move-basics">
           <strong>＋ 同时按，› 依次按。</strong>前是朝向对手，换边后反过来。${layout === 'classic' ? 'N1 至 N6 指小键盘。' : ''}<br>
-          普攻前四段命中后可插入前攻、后攻各一次，松开方向继续普攻。先单按技能，松开后马上按方向＋技能补招。下接前不必搓斜向。<br>
+          ${this.roster === this.duel?.trial ? '按住攻击只打一套，松开再按可起新招。收尾前' : '普攻前四段'}命中后可插入前攻、后攻各一次，松开方向继续普攻。先单按技能，松开后马上按方向＋技能补招。下接前不必搓斜向。<br>
           上方援护独立三格：主动叫人扣两格，受击或格挡硬直中解围扣三格；使用后停回两秒。耐力 ≥ 55 可瞬步替身。F1 显示判定框。<br>
           <strong>地面满三格时，攻击＋跳跃爆气。</strong>觉醒后整套换招，所有必杀每次一格，可重复使用，不改变觉醒剩余时间。
         </div>
@@ -711,6 +780,7 @@ export class FightGameApp {
           else this.meter?.begin(this.match);
         }
         if (!this.paused) {
+          const awake = !!this.match.fighters[0].burstFrames;
           this.accumulator += dt;
           while (this.accumulator >= FIXED_DT) {
             this.accumulator -= FIXED_DT;
@@ -737,6 +807,7 @@ export class FightGameApp {
               this.showResultOverlay(this.match);
             }
           }
+          if (this.duel && awake !== !!this.match.fighters[0].burstFrames) this.updateToolbarAndKeybar();
         }
         if (import.meta.env.DEV && !this.paused) this.meter?.drawing();
         const camera = this.renderer.renderMatch(this.ctx, this.match, this.input.getLayout());

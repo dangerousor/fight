@@ -229,6 +229,62 @@ export const splitBlade: Choreography = {
   },
 };
 
+// Shorter turns leave room for the impact holds without stretching the three cuts.
+export const trialMoonFrames = [13, 37, 80] as const;
+
+export function trialBlade(awake: boolean): Choreography {
+  const base = awake ? splitBlade : heavyBlade;
+  const [first, second, last] = trialMoonFrames;
+  const brace = awake ? close : parry;
+  const thrown = recoil(sword([-4, -20], [-18, -25], [16, -14], [4, -5], [-2, -29], 7, -14,
+    awake ? [[-22, -16], 28] : undefined));
+  const crumple = recoil(sword([-5, -14], [-1, -25], [14, -1], [-14, -3], [7, -15], 18, -8,
+    awake ? [[8, -24], 12] : undefined));
+  return {
+    ...base,
+    comboStops: awake ? [3, 5, 2, 5, 13] : [4, 6, 6, 3, 15],
+    beats: [
+      awake
+        ? { steps: [step(1, 11), step(3, 7), step(4, 0)], push: 1.7, link: 1 }
+        : { steps: [step(3, 3.6), step(5, 0.3)], push: 2.3 },
+      awake
+        ? { steps: [step(1, 9), step(3, 10), step(5, 0)], push: 2, link: 1 }
+        : { steps: [step(1, 6), step(4, 8), step(7, 0.4)], push: 2.8 },
+      base.beats[2], base.beats[3],
+      awake
+        ? { steps: [step(1, 2), step(4, 8), step(7, 0)], push: 10.2, lift: -6.5 }
+        : { steps: [step(1, 0), step(5, 6), step(8, 5), step(10, 0)], push: 9.1, lift: -6.2 },
+    ],
+    stances: {
+      ...base.stances,
+      hurt: [awake ? stagger : stumble, crumple, recoil(brace)],
+      knockdown: [thrown, recoil({ ...thrown, frontFoot: [14, -25], backFoot: [9, -11] }), awake ? down : fall],
+    },
+    actions: {
+      ...base.actions,
+      light1: awake
+        ? [[1, close], [3, returnCut, 'edge'], [6, high], [10, prowl]]
+        : [[1, unsheathe], [3, settle], [5, thrust, 'edge'], [9, sink], [13, guard]],
+      light2: awake
+        ? [[1, high], [3, coil], [5, catchStep, 'shortEdge'], [9, hookUp], [14, close]]
+        : [[1, sink], [4, coilLow], [7, arcUp, 'edge'], [11, finish], [17, guard]],
+      light5: awake
+        ? [[1, hookUp], [3, split], [5, stream], [7, twinFinish, 'edge'], [12, rake], [18, coil], [23, open]]
+        : [[1, finish], [4, heave], [7, stepIn], [9, crest], [10, cleaveDown, 'edge'], [15, grounded],
+          [20, skid], [26, guard]],
+      specialNeutral: awake ? base.actions.specialNeutral : [
+        [1, load], [4, cock], [7, stepIn], [9, crest], [10, chop, 'edge'], [15, sink], [22, drag], [26, guard],
+      ],
+      super1: awake ? base.actions.super1 : [
+        [1, unsheathe], [4, cock], [8, heave], [11, crest], [first, chop, 'edge'], [18, sink],
+        [21, grounded], [30, coilLow], [34, draw], [second, rise, 'edge'], [41, highGuard],
+        [52, load], [58, drawBack], [68, { ...drawBack, wind: 20 }], [72, heave], [76, stepIn], [78, crest],
+        [last, fullReach, 'edge'], [85, cleaveDown], [91, grounded], [98, drag], [103, guard],
+      ],
+    },
+  };
+}
+
 export const staging: Staging = {
   burst: [[1, parry], [3, lift], [4, close], [7, scissor], [10, split], [16, switchHands], [19, high], [25, prowl], [31, twinGuard]],
   burstSound: 'bladeSplit',

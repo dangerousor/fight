@@ -152,7 +152,7 @@ export class SpriteBank {
       const { ticks, loop } = ANIM_SPECS[anim];
       const stride = footwork && (anim === 'dash' || anim === 'run');
       const elapsed = stride ? Math.max(0, stateFrame - 1) : stateFrame;
-      const duration = anim === 'run' && footwork ? footwork.runTicks :
+      const duration = anim === 'hurt' && config.trial ? 3 : anim === 'run' && footwork ? footwork.runTicks :
         anim === 'dash' && footwork ? footwork.dash.length / frames.length : ticks;
       const index = Math.floor(elapsed / duration);
       const repeat = loop && !(footwork && (anim === 'dash' || anim === 'fall'));
