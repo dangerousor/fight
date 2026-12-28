@@ -1,14 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FIGHTER_ROSTER } from '../../content/fighters';
 import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
+import { MINGLV_CONFIG } from '../../content/fighters/minglv';
+import { SIHENG_CONFIG } from '../../content/fighters/siheng';
 import { XINGKAI_CONFIG } from '../../content/fighters/xingkai';
 import { YANWU_CONFIG } from '../../content/fighters/yanwu';
+import { YAOLEI_CONFIG } from '../../content/fighters/yaolei';
 import { ZHEFENG_CONFIG } from '../../content/fighters/zhefeng';
 import { ZHIYUAN_CONFIG } from '../../content/fighters/zhiyuan';
-import { createMatchState, getHitboxWorldRect, resetForNextRound, stepMatch } from '../combat';
+import { createMatchState, getHitboxWorldRect, getProjectileRect, resetForNextRound, stepMatch } from '../combat';
 import { GRAB_END, THROW_IMPACT, VOLLEY_CAST, VOLLEY_RELEASE } from '../finishers';
 import { CONTROL_LAYOUTS, createEmptyInput, InputManager } from '../input';
-import { echoActor } from '../poses';
+import { echoActor, poseIndex } from '../poses';
 import { frameFighters } from '../renderer';
 import {
   ASSIST_PER_BAR, BURST_FRAMES, ENERGY_PER_BAR, GROUND_Y, LOGIC_HEIGHT, LOGIC_WIDTH, MAX_ASSIST_GAUGE, MAX_ENERGY, STAGE_LEFT, STAGE_RIGHT,
@@ -245,13 +248,20 @@ describe('BVN 6-button fighting engine', () => {
         const state = makeFightingState(config);
         const [p1, p2] = state.fighters;
         p1.burstFrames = burstFrames;
+        if (config === MINGLV_CONFIG) p2.x = p1.x + 34;
         if (swapped) [p1.x, p2.x] = [p2.x, p1.x];
         const start = p1.x;
         const opening = advance(state, 3, { specialPressed: true });
         opening.push(...advance(state, 1, { ...direction, specialPressed: true }));
         for (let i = 0; i < 24 && p1.currentMove?.id === 'specialNeutral'; i++) opening.push(...advance(state, 1));
         expect(p1.currentMove?.id).toBe(route);
+        if (config === MINGLV_CONFIG) expect(p1.comboCount).toBe(2);
         advance(state, 10);
+        if (config === MINGLV_CONFIG) {
+          expect(state.projectiles).toHaveLength(0);
+          expect(p1.comboCount).toBe(3);
+          continue;
+        }
         if (config === ZHIYUAN_CONFIG) {
           expect(state.projectiles).toHaveLength(0);
           expect(opening.filter((e) => e.sfx === 'echoStep')).toHaveLength(burstFrames ? 2 : 1);
@@ -1079,6 +1089,29 @@ describe('BVN 6-button fighting engine', () => {
     expect(p2.state).toBe('knockdown');
   });
 
+  it.each([1, -1])('launches the meteor volley from alternating fists when facing %i', (side) => {
+    const state = makeFightingState(XINGKAI_CONFIG);
+    state.mode = 'training';
+    const [actor, target] = state.fighters;
+    if (side < 0) [actor.x, target.x] = [target.x, actor.x];
+    const hands: string[] = [];
+    advance(state, 1, { superPressed: true });
+    const track = actor.currentMove!.track!;
+    for (let i = 0; i < 130 && actor.currentMove; i++) {
+      const events = advance(state, 1);
+      if (!events.some(event => event.type === 'release')) continue;
+      const pose = track[poseIndex(track, actor.stateFrame)][1];
+      const lead = pose.hand[0] > pose.offHand[0] ? 'hand' : 'offHand';
+      const [x, y] = pose[lead];
+      const shot = state.projectiles.at(-1)!;
+      expect(shot.x).toBeCloseTo(actor.x + side * x);
+      expect(shot.y).toBeCloseTo(actor.y + y);
+      hands.push(lead);
+    }
+    expect(hands).toEqual(['hand', 'offHand', 'hand', 'offHand', 'hand']);
+    expect(actor.comboCount).toBe(5);
+  });
+
   it.each([false, true])('only carries a confirmed grab and releases on substitution (awakened=%s)', (awakened) => {
     for (const route of ['miss', 'escape', 'slam']) {
       const state = makeFightingState(XINGKAI_CONFIG);
@@ -1195,21 +1228,119 @@ describe('BVN 6-button fighting engine', () => {
     expect(p1.moveAwakened).toBe(false);
   });
 
-  it('hits on both legs of an awakened ring without confirming a later strike', () => {
+  it('releases one golden arrow that cannot confirm a later punch', () => {
     const state = makeFightingState(XINGKAI_CONFIG);
     const [p1, p2] = state.fighters;
-    p2.x = p1.x + 64;
+    p1.x = 120;
+    p2.x = 790;
     p1.burstFrames = 100;
-    advance(state, 33, { specialPressed: true });
-    expect(p1.comboCount).toBe(1);
-    expect(state.projectiles[0].vx).toBeLessThan(0);
-    const hp = p2.hp;
+    advance(state, 1, { superPressed: true });
+    for (let i = 0; i < 90 && p1.currentMove; i++) advance(state, 1);
+    expect(state.projectiles).toMatchObject([{ kind: 'goldArrow', burstActive: true }]);
+    expect(p2.hp).toBe(p2.config.maxHp);
     advance(state, 1, { attackPressed: true });
-    for (let i = 0; i < 6 && state.projectiles.length; i++) advance(state, 1);
-    expect(p2.hp).toBeLessThan(hp);
+    advance(state, 8);
+    expect(p1.comboCount).toBe(1);
+    expect(p2.state).toBe('knockdown');
     expect(p1.currentMove?.id).toBe('light1');
     expect(p1.moveConnected).toBe(false);
     expect(state.projectiles).toHaveLength(0);
+  });
+
+  it.each([
+    { config: XINGKAI_CONFIG, awake: true, input: {} },
+    { config: YAOLEI_CONFIG, awake: false, input: { down: true } },
+    { config: SIHENG_CONFIG, awake: false, input: { up: true } },
+  ])('interrupts the charge of $config.name before the shot fires', ({ config, awake, input }) => {
+    const state = makeFightingState(config, YANWU_CONFIG);
+    const [actor, other] = state.fighters;
+    actor.energy = MAX_ENERGY;
+    actor.burstFrames = awake ? BURST_FRAMES : 0;
+    other.x = actor.x + 34;
+    const opening = advance(state, 1, { ...input, superPressed: true });
+    opening.push(...advance(state, state.superCutIn.framesLeft + 8));
+    expect(opening.some(e => e.charge && e.slot === actor.slot)).toBe(true);
+    const result = advance(state, 85, {}, { attackPressed: true });
+    expect(result.some(e => e.type === 'cancelCharge' && e.slot === actor.slot)).toBe(true);
+    expect(other.hp).toBe(other.config.maxHp);
+    expect(state.projectiles).toHaveLength(0);
+  });
+
+  it('fires from the crossed arms in either facing; the same early jump clears only the low ray', () => {
+    for (const facing of [-1, 1]) {
+      for (const low of [false, true]) {
+        const state = makeFightingState(YAOLEI_CONFIG, YANWU_CONFIG);
+        const [actor, target] = state.fighters;
+        actor.x = 460;
+        target.x = actor.x + facing * 130;
+        actor.burstFrames = low ? BURST_FRAMES : 0;
+        actor.energy = MAX_ENERGY;
+        advance(state, 1, { down: true, superPressed: true });
+        const move = actor.currentMove!;
+        const release = move.projectiles![0].frame;
+        advance(state, state.superCutIn.framesLeft + release - actor.stateFrame - 3);
+        expect(state.projectiles).toHaveLength(0);
+        advance(state, 3, {}, { jumpPressed: true });
+        const pose = move.track![poseIndex(move.track!, actor.stateFrame)][1];
+        const box = getProjectileRect(state.projectiles[0]);
+        expect(facing > 0 ? box.x : box.x + box.w).toBe(actor.x + facing * pose.hand[0]);
+        expect(box.y + box.h / 2).toBe(actor.y + pose.hand[1]);
+        expect(target.hp < target.config.maxHp).toBe(!low);
+      }
+    }
+  });
+
+  it('stops both water finishers at their starting mark rather than carrying the blade after a retreat', () => {
+    for (const direction of ['up', 'down'] as const) {
+      for (const retreat of [false, true]) {
+        const state = makeFightingState(MINGLV_CONFIG, ZHIYUAN_CONFIG);
+        const [actor, target] = state.fighters;
+        const mark = target.x;
+        actor.energy = MAX_ENERGY;
+        advance(state, 1, { [direction]: true, superPressed: true });
+        const events = advance(state, 140, {}, { right: retreat });
+        expect(actor.x).toBeLessThan(mark);
+        expect(actor.x).toBeGreaterThan(mark - 45);
+        expect(events.some(e => e.sfx === 'nichirinHit')).toBe(!retreat);
+        expect(actor.comboCount).toBe(retreat ? 0 : direction === 'up' ? 2 : 5);
+      }
+    }
+  });
+
+  it('pulls with Blue and repels with Red after a side switch, measuring the target, not the caster', () => {
+    for (const facing of [-1, 1]) {
+      for (const repel of [false, true]) {
+        const state = makeFightingState(SIHENG_CONFIG);
+        const [actor, target] = state.fighters;
+        const start = actor.x + facing * 120;
+        target.x = start;
+        advance(state, 32, { specialPressed: true, left: repel && facing > 0, right: repel && facing < 0 });
+        expect(actor.comboCount).toBe(1);
+        expect(Math.sign((target.x - start) * facing)).toBe(repel ? 1 : -1);
+      }
+    }
+  });
+
+  it('only finishes the domain on a trapped opponent; guard, escape and rescue prevent the second hit', () => {
+    for (const route of ['stay', 'guard', 'walk', 'substitute', 'assist']) {
+      const state = makeFightingState(SIHENG_CONFIG);
+      const [actor, target] = state.fighters;
+      actor.energy = MAX_ENERGY;
+      if (route === 'assist') target.x = actor.x + 60;
+      target.assistGauge = MAX_ASSIST_GAUGE;
+      const defense = { right: route === 'walk', down: route === 'guard' };
+      advance(state, 1, { down: true, superPressed: true }, defense);
+      const close = actor.currentMove!.hitboxes[0].startFrame;
+      advance(state, state.superCutIn.framesLeft + close - actor.stateFrame, {}, defense);
+      if (route === 'walk') expect(target.hp).toBe(target.config.maxHp);
+      else if (route === 'guard') expect(target.state).toBe('block');
+      else expect(target.state).toBe('hurt');
+      const hp = target.hp;
+      advance(state, state.hitstopFrames);
+      advance(state, 70, {}, { dashPressed: route === 'substitute', assistPressed: route === 'assist' });
+      if (route === 'stay') expect(target.hp).toBeLessThan(hp);
+      else expect(target.hp).toBe(hp);
+    }
   });
 
   it('completes best-of-3 match properly after two round KOs', () => {

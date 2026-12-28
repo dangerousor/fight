@@ -2,7 +2,7 @@
 
 先看 [README](README.md) 启动游戏，用自由练习场和 `F1` 查看实际判定。本仓库用原生 TypeScript、DOM 和 Canvas 2D，不需要框架或第二套游戏循环。
 
-**新对话从这里接手**：重做角色先查 [七名主战的原型、代码 ID 和招式](docs/fighters.md#角色原型与招式对照)，再读 [重做待办与试打流程](docs/fighter-rework.md)。折锋、纸鸢是当前实战样例；其余五人已有两套可玩招式，重做不是再注册五个角色。改共用规则先读 [对战设计](PRODUCT.md#对战设计)，不要把某一人的特例推广给全员。
+**新对话从这里接手**：调整角色先查 [七名主战的原型、代码 ID 和招式](docs/fighters.md#角色原型与招式对照)，再读 [实战对照与试打流程](docs/fighter-rework.md)。七人都已有常态、觉醒两套逐招动作，保留原 ID 和选人顺序。改共用规则先读 [对战设计](PRODUCT.md#对战设计)，不要把某一人的特例推广给全员。
 
 初次运行 `npm ci`，开发用 `npm run dev`。交付前运行 `npm test` 和 `npm run build`（包含严格类型检查）。菜单和出招表用中文，按键从当前布局生成。
 
@@ -30,21 +30,23 @@
 
 ## 新增主战：以折锋为例
 
-1. 读[折锋入口](src/content/fighters/zhefeng/index.ts)、[模块约定](src/content/fighters/module.ts)和 [kit.ts](src/content/fighters/kit.ts)。用 `fighter` 装配属性、三套配色、`form('normal', …)`、`form('awakened', …)` 与爆气说明。炎武、星铠保留手写的常态表，不必照抄。用唯一 `id` 将 `{ config, art, sounds? }` 加入[主战名册](src/content/fighters/index.ts)。未知 ID 会报错。所有素材内置，替换后重新构建。
+1. 读[折锋入口](src/content/fighters/zhefeng/index.ts)、[模块约定](src/content/fighters/module.ts)和 [kit.ts](src/content/fighters/kit.ts)。用 `fighter` 装配属性、三套配色、`form('normal', …)`、`form('awakened', …)` 与爆气说明。用唯一 `id` 将 `{ config, art, sounds? }` 加入[主战名册](src/content/fighters/index.ts)。未知 ID 会报错。所有素材内置，替换后重新构建。
 2. 每种形态都要有完整的 `FighterForm`。`form` 根据普攻参数、[links.ts](src/content/fighters/links.ts) 的连段分支和十项专属技生成招式及出招说明。`burst` 只在常态表中，是启动动作，不是觉醒后可以重复按的招式。
 3. 命中框的 `id` 在同一招内不能重复；`hit` 默认按起始帧命名。单按技能后的方向派生用 `forms.ts` 的 `followFrame`，玩家和电脑共用。弹组默认等全部发完；没有弹体时显式给出派生帧，四个方向可用 `routes` 各自定义。`sourceMove` 区分不同次出招，`null` 表示援护，别让旧弹命中替新招解锁连段。
 4. 有新主题时扩展 `FighterTheme` 和 `src/content/stages/martialArena.ts` 的舞台用色。专属弹体和命中特效分别注册在 `art.shots` 和 `art.impacts`。`impact` 决定接触画面，`sfx`、`impactSfx` 只管声音。复杂必杀检查 `track` 或 `model.superFrames`、特写和实际命中帧。给有距离限制的必杀设置 `aiRange`。
 5. 在 [combat.test.ts](src/engine/__tests__/combat.test.ts) 用输入推进实际对局；名册驱动的测试自动覆盖新人。浏览器里检查双方换边、同角色异色、援护、暂停重选和出招表。同步手册与形态对照图。
 
-## 调整折锋、纸鸢的动作
+## 调整逐招动作
 
-- **迁移第三名角色时**：另外五人已有自己的 `art.ts`，当前 `model.kind` 为 `clips`，可以继续用共用像素笔刷。换为 `poses` 时在自己的目录接好 `pose.ts`、`frames.ts`、`staging` 和 `art` 的绘制入口。两套形态都要有 `stances`，所有招式包括爆气都要有 `track`。不要通过 `pose.edge` 猜身份，也不要借用别人的特写图块。
+- 七人都用 `model.kind: 'poses'`。在自己的目录接好 `pose.ts`、`frames.ts`、`staging` 和 `art` 的绘制入口。两套形态都要有 `stances`，所有招式包括爆气都要有 `track`。不要通过 `pose.edge` 猜身份，也不要借用别人的特写图块。
+- [炎武](src/content/fighters/yanwu/frames.ts)、[星铠](src/content/fighters/xingkai/frames.ts)等用 `body` 编排关节，`handLaunch` 从出手姿势取手掌，五条悟用 `launchAt` 从指尖发射。自由弹在放手帧已前进一次，持续光束则贴住手臂。残像事件只填 `kind: 'dashAfterimage'`、帧号和持续帧数，沿用出手时的招式、配色与形态。
+- 近战按身体或武器端点计算。只有独立攻击范围显式写 `hit.anchor`：`fighter` 随本体（彗星拳），`target` 用起手时的落点（无量空处、天锁斩月），`skyCore` 随元气弹。`requiresHit` 表示前段命中且对手仍在受击，F1 与碰撞共用 `activeStrike`。炭治郎的 `approachGap` 只限制向标记的位移，命中仍看刀路；无弹派生见[鸣律](src/content/fighters/minglv/index.ts)。
 - [折锋动作表](src/content/fighters/zhefeng/frames.ts)和[纸鸢动作表](src/content/fighters/zhiyuan/frames.ts)按形态、招式 ID 写 `[起始帧, 姿势, 可选的发力部位]`，从第 1 帧开始，保持到下一张。坐标以脚下为原点，向右为正，向上为负。`FighterInk` 在三倍像素网格绘制，不改战场单位。画面、残影和特写都要带上当次 `MoveDef`，不能只传通用动画名。
 - [choreography.ts](src/content/fighters/choreography.ts) 在装配时校验接触帧。刀刃、手掌、脚、苦无和黑棒的端点生成实际命中框；有效期不会超过该姿势。调整落点要改姿势，不要只改 `hit` 的初始距离。起手音属于动作，命中、格挡、破防声由碰撞结果决定。
 - `comboStops` 从第一击到第五击分别配置击停。`blackMoonFrames`、`shurikenRelease` 是发射帧，不是命中帧。核对实战间隔要算上飞行和击停：击停时角色、弹体、冷却与横幅冻结，只有带 `impact` 的接触特效继续消散。用 `stepMatch` 的掉血与音效事件对照回放，别按绘制次数计时。
 - 月牙十字冲由短刀先横划，长刀纵斩时才发 `getsugaCross`。鸣人的 `pose.chakra` 记录掌心球种类、中心与半径：[chakraArt.ts](src/content/fighters/zhiyuan/chakraArt.ts) 在手中绘制，螺旋丸走近战，手里剑在放手帧改由弹体绘制。不要让蓄势、残影或结印时的辅助分身造成额外命中。
 - 持丸跑动换脚时复用同一个 `chakra` 对象，保留同一段有效判定。全力十字和手里剑用 `shot` 的 `hold` 配置非末击，弹体本身配置末击；`hitsRemaining` 包含首尾，`hitIntervalFrames` 不含击停。只有命中并造成受击硬直才会原地停驻，后续仍要检查重叠。格挡、替身、解围和跨回合都不能留下追踪伤害。
-- [duelPortraits.png](src/content/duelPortraits.png) 是由项目提供的六张参考图裁切减色的两列三行特写图集。顺序为一护单刀／双刀、鸣人常态／九喇嘛过渡、六道两种特写。特写与逐帧像素精灵分开，图片不参与碰撞。
+- [duelPortraits.png](src/content/duelPortraits.png) 是两列八行的特写图集，每格 352×190。前三行是一护单刀／双刀、鸣人常态／九喇嘛过渡、六道两种特写；后五行依次为悟空、星矢、奥特曼、炭治郎、五条悟，每行常态在左、觉醒在右。特写与逐帧像素精灵分开，图片不参与碰撞。
 - 分身是招式内的独立动作，不进飞行物或援护列表。`echoRange` 限制起手锁定的最远位置；[poses.ts](src/engine/poses.ts) 的 `echoActor` 从该位置和当前招式帧计算分身的步法与朝向。取消招式即取消后续补击。试一次挥空、一次受击打断、一次贴墙换边，确认没有追踪或残留判定。
 - 常态三格技的临时造型只标记 `pose.finisher`，不能改 `burstFrames` 或 `moveAwakened`。`targetRange` 固定起手时的地面落点。天锁斩月的斩击框以落点为原点，超大玉分身的 `drop` 使手掌和命中框一起俯冲；八个分身和本体投出的手里剑则各自保留发射时的 `VolleyArc`。改动 [finishers.ts](src/engine/finishers.ts) 的时序和轨迹时，同步检查[折锋](src/content/fighters/zhefeng/effects.ts)与[纸鸢](src/content/fighters/zhiyuan/effects.ts)的必杀绘制、F1、镜像站位和投掷中途被打断的情况。
 

@@ -581,7 +581,7 @@ body {
 
 .move-row {
   display: grid;
-  grid-template-columns: minmax(82px, max-content) 112px 1fr;
+  grid-template-columns: minmax(82px, max-content) 11em 1fr;
   align-items: center;
   gap: 8px;
   padding: 4px 0;
@@ -592,6 +592,7 @@ body {
 .move-row small {
   margin-left: 4px;
   color: var(--border-gold);
+  white-space: nowrap;
 }
 
 .move-row:last-child {

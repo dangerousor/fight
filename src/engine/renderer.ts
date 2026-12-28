@@ -3,7 +3,7 @@ import { bodyBounds } from '../content/fighters/module';
 import { drawUltimateIntro } from '../content/finisherArt';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
-import { assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
+import { activeStrike, assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
 import { spiralPose } from './finishers';
 import { awakenedPose, fighterPalette } from './forms';
 import { controlKeys } from './input';
@@ -41,7 +41,7 @@ function behindFighters(v: VfxEntity): boolean {
 function activeSuperTheme(state: MatchState) {
   if (state.superCutIn.active) return state.superCutIn.theme;
   const caster = state.fighters.find((f) => f.currentMove?.ultimate);
-  if (caster) return caster.config.theme;
+  if (caster) return caster.currentMove?.superTheme ?? caster.config.theme;
   // The blast can still be visible after the thrower recovers.
   for (const shot of state.projectiles) {
     const { config } = state.fighters[shot.ownerSlot];
@@ -176,6 +176,11 @@ export class PixelRenderer {
       fighterArt(f.config).action(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion, this.sprites);
     }
 
+    // The firing stance and struck silhouette must remain readable through sustained beams.
+    for (const p of state.projectiles) {
+      if (p.anchoredToOwner) this.drawProjectile(ctx, p, state);
+    }
+
     // Assists
     for (const a of state.assists) {
       const active = a.frame >= a.config.actionFrame - 2;
@@ -202,7 +207,7 @@ export class PixelRenderer {
 
     // Projectiles
     for (const p of state.projectiles) {
-      this.drawProjectile(ctx, p, state);
+      if (!p.anchoredToOwner) this.drawProjectile(ctx, p, state);
     }
 
     // Front VFX (hit sparks, punch flurries, charge vortex)
@@ -1043,9 +1048,9 @@ export class PixelRenderer {
 
       if (f.state === 'attack' && f.currentMove) {
         ctx.strokeStyle = '#f43f5e';
+        const defender = state.fighters[f.slot === 0 ? 1 : 0];
         for (const hb of f.currentMove.hitboxes) {
-          if (f.currentMove.track && f.moveHitIds.has(hb.id) && !state.hitstopFrames) continue;
-          if (f.stateFrame >= hb.startFrame && f.stateFrame <= hb.endFrame) {
+          if (activeStrike(f, defender, hb, state.hitstopFrames > 0)) {
             const r = getHitboxWorldRect(f, hb);
             ctx.strokeRect(r.x, r.y, r.w, r.h);
           }

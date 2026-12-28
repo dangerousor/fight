@@ -82,7 +82,7 @@ export class AiController {
     const forward = dirToOpp > 0 ? 'right' : 'left';
     const back = dirToOpp > 0 ? 'left' : 'right';
     const { super1, superUp, superDown, specialNeutral } = fighterForm(me.config, me.burstFrames > 0).moves;
-    const canReachWithSkill = !me.grounded || absDx <= (specialNeutral.echoRange ?? Infinity);
+    const canReachWithSkill = !me.grounded || absDx <= (specialNeutral.aiRange ?? specialNeutral.echoRange ?? Infinity);
     const canUse = (move: MoveDef) =>
       me.energy >= requiredEnergy(move) && absDx <= (move.aiRange ?? move.targetRange ?? move.echoRange ?? 230) &&
       (!move.groundOnly || me.grounded);

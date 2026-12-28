@@ -7,20 +7,24 @@ export const SPRITE_FOOT_Y = 58;
 export const SPRITE_CENTER_X = 32;
 export const PAD = 24;
 interface SpriteCanvas extends HTMLCanvasElement {
-  readonly poseOrigin?: { x: number; y: number; scale: number; prone: boolean };
+  readonly poseOrigin?: { x: number; y: number; scale: number; prone: boolean; roll: number };
 }
 
 export function drawFighterSprite(ctx: CanvasRenderingContext2D, sprite: SpriteCanvas): void {
   const frame = sprite.poseOrigin;
   if (frame) {
+    if (frame.prone || frame.roll) ctx.save();
     if (frame.prone) {
-      ctx.save();
       ctx.translate(23, -8);
       ctx.scale(1, 0.55);
       ctx.rotate(-Math.PI / 2);
+    } else if (frame.roll) {
+      ctx.translate(0, -24);
+      ctx.rotate(frame.roll);
+      ctx.translate(0, 24);
     }
     ctx.drawImage(sprite, -frame.x, -frame.y, sprite.width / frame.scale, sprite.height / frame.scale);
-    if (frame.prone) ctx.restore();
+    if (frame.prone || frame.roll) ctx.restore();
     return;
   }
   ctx.drawImage(sprite, -SPRITE_CENTER_X - PAD, -SPRITE_FOOT_Y - PAD, SPRITE_W + 2 * PAD, SPRITE_H + 2 * PAD);
@@ -152,9 +156,9 @@ export class FighterInk extends PixelGrid {
     super(width * scale, height * scale);
   }
 
-  toPoseCanvas(prone = false): SpriteCanvas {
+  toPoseCanvas(prone = false, roll = 0): SpriteCanvas {
     return Object.assign(this.toCanvas(), {
-      poseOrigin: { x: this.x0, y: this.y0, scale: this.scale, prone },
+      poseOrigin: { x: this.x0, y: this.y0, scale: this.scale, prone, roll },
     });
   }
 

@@ -7,7 +7,7 @@ export const black = '#10111a';
 export const steel = '#b1b4c2';
 
 export function poseInk(tips: (Joint | undefined)[], minTop = -65) {
-  let left = -46, top = minTop, right = 42, bottom = 8;
+  let left = -46, top = minTop, right = 46, bottom = 8;
   for (const tip of tips) {
     if (!tip) continue;
     left = Math.min(left, Math.floor(tip[0]) - 6);
@@ -20,6 +20,10 @@ export function poseInk(tips: (Joint | undefined)[], minTop = -65) {
 
 export function between(a: Joint, b: Joint, t: number): Joint {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+}
+
+export function torso(g: FighterInk, { hip: [x, y], shoulder: [sx, sy] }: FighterPose) {
+  return { paint: at(g, x, y, Math.atan2(sx - x, y - sy)), top: -Math.hypot(sx - x, sy - y) };
 }
 
 export function legJoints(g: FighterInk, pose: FighterPose, front: boolean) {
@@ -62,7 +66,7 @@ export function expression(face: ReturnType<typeof at>, pose: FighterPose, eye: 
   }
 }
 
-export function armJoints(g: FighterInk, p: FighterPalette, pose: FighterPose, near: boolean) {
+export function armJoints(g: FighterInk, p: FighterPalette, pose: FighterPose, near: boolean, spread = 0) {
   const hand = near ? pose.hand : pose.offHand;
   // Turn the shoulders towards the viewer for the open two-weapon stance.
   const open = !!pose.weapon?.offTip || (!!pose.shortEdge &&
@@ -70,7 +74,7 @@ export function armJoints(g: FighterInk, p: FighterPalette, pose: FighterPose, n
   const side = near === open ? 1 : -1;
   const base: Joint = [pose.shoulder[0] + side * (open ? 5.5 : 4), pose.shoulder[1] + 1];
   const bend = Math.max(0, 9 - Math.hypot(hand[0] - base[0], hand[1] - base[1]) * 0.42);
-  const elbow: Joint = [(base[0] + hand[0]) / 2 + (side === -1 ? -2 : 1), (base[1] + hand[1]) / 2 + bend];
+  const elbow: Joint = [(base[0] + hand[0]) / 2 + (side === -1 ? -2 : 1) + side * spread, (base[1] + hand[1]) / 2 + bend];
   g.limb(p.outline, base, elbow, 3.7, 2.9);
   g.limb(p.outline, elbow, hand, 2.9, 2.1);
   return { hand, base, elbow };

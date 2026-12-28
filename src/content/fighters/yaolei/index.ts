@@ -1,118 +1,125 @@
 import type { FighterPalette } from '../../../engine/types';
+import { choreograph } from '../choreography';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
+import { choreography, SPACIUM_FRAME, staging } from './frames';
+import { sounds } from './sounds';
 
+const ray = '#a4eeff';
+const wheel = '#fff290';
 const paletteP1: FighterPalette = {
-  skin: '#d4a279', skinShadow: '#845235', hair: '#192d33', hairHighlight: '#568b85',
-  outfitPrimary: '#bc8447', outfitShadow: '#56392c', outfitSecondary: '#164a50',
-  accent: '#ffd584', accentGlow: '#89fff0', boot: '#19323c', outline: '#0c171e',
-  auraPrimary: '#5be7da', auraSecondary: '#feefb5',
-};
-const burstPalette: FighterPalette = {
-  ...paletteP1, outfitPrimary: '#ffdf83', outfitShadow: '#955638', outfitSecondary: '#117b7c',
-  accent: '#43c9be', accentGlow: '#fffde9', auraPrimary: '#48f5ec', auraSecondary: '#fcffec',
+  skin: '#e7edf6', skinShadow: '#778da9', hair: '#becde1', hairHighlight: '#fff4bd',
+  outfitPrimary: '#d82738', outfitShadow: '#8c132b', outfitSecondary: '#d4dded',
+  accent: '#00c4ff', accentGlow: '#ffffca', boot: '#7488a9', outline: '#151832',
+  auraPrimary: ray, auraSecondary: '#ffffff',
 };
 
-const jade = paletteP1.auraPrimary;
-const sun = '#ffe886';
-
-function cannon(frame: number, width: number, y: number, hits: number, damage: number) {
-  return shot('beam', y === -12 ? sun : jade, frame, 0, damage, {
-    offsetY: y, width, height: y === -12 ? 19 : 26, anchoredToOwner: true, piercing: true,
-    hitsRemaining: hits, hitIntervalFrames: 4, lifeFrames: hits * 4 + 1, sfx: 'beamFire',
-    knockbackX: 5.8, knockdown: true, knockbackY: -5,
+function spacium(frame: number, width: number, height: number, hits: number, damage: number) {
+  return shot('beam', ray, frame, 0, damage, {
+    width, height, anchoredToOwner: true, piercing: true, hitsRemaining: hits, hitIntervalFrames: 5,
+    lifeFrames: hits * 5 + 1, sfx: 'spacium', impact: 'lightBurst', impactSfx: 'specHit',
+    knockbackX: 4.7, knockdown: true, knockbackY: -5, hitstop: 4,
   });
 }
 
-const shield = form('normal', {
-  name: '棱盾', tip: '稳步肩撞，末击用塔盾推离', reach: 47, stride: -0.8, startup: 5, power: 37,
-  lights: ['扣盾', '震胫', '铁肩', '斜推', '撞城'], projectile: 'shard', color: jade, speed: 7.8,
+const classic = form('normal', {
+  name: '奥特', tip: '手刀开路，低踢、重拳接跨步劈落', reach: 47, stride: -0.45, startup: 5, power: 37,
+  lights: ['横手刀', '低踢', '直拳', '掌击', '奥特劈斩'], projectile: 'ultraRay', color: ray, speed: 10.2,
 }, {
-  specialNeutral: skill('棱光矢', '短蓄后发射高速光矢', 30, {
-    projectiles: [shot('shard', jade, 11, 10.8, 56, { width: 30, knockbackX: 4.5 })],
+  specialNeutral: skill('手里剑光线', '扬手甩出短促光束，出手后可派生', 26, {
+    projectiles: [shot('ultraRay', ray, 9, 11, 53, { width: 25, height: 11, knockbackX: 4.6 })],
   }),
-  specialForward: skill('重门开', '顶住轻击推进，命中可接挑空', 31, {
+  specialForward: skill('奥特冲撞', '弓身沉肩冲入，扛住轻击后可接挑空', 31, {
     velocityEvents: [step(3, 8.6)], superArmor: true, launcherCancelFrame: 9, cancelEnd: 19,
     hitboxes: [hit(7, 48, 56, { endFrame: 13, knockbackX: 3.3 })],
   }),
-  specialBack: skill('闭门拒马', '小退后横盾迎击追兵', 28, {
-    velocityEvents: [step(1, -4.5)], invulnStart: 2, invulnEnd: 5,
-    hitboxes: [hit(7, 55, 45, { knockbackX: 9 })],
+  specialBack: skill('退步推掌', '小退后双掌推出，挡开追兵', 28, {
+    velocityEvents: [step(1, -4.5), step(6, 3)], invulnStart: 2, invulnEnd: 5,
+    hitboxes: [hit(7, 49, 45, { knockbackX: 9 })],
   }),
-  specialUp: skill('拱顶', '盾面上翻，击飞近身对手', 30, {
-    hitboxes: [hit(7, 45, 57, { offsetY: -42, height: 62, knockbackY: -9 })],
+  specialUp: skill('奥特上勾拳', '拳从下往上挑飞对手', 30, {
+    velocityEvents: [step(5, 4)], hitboxes: [hit(7, 45, 57, { knockbackY: -9 })],
   }),
-  specialDown: skill('沉壁', '盾尖砸地，掀出短波', 34, {
-    projectiles: [shot('groundWave', jade, 10, 5, 59, { offsetY: -10, lifeFrames: 18, knockdown: true })],
+  specialDown: skill('奥特扫腿', '伏身扫倒近身对手', 29, {
+    velocityEvents: [step(5, 5)], hitboxes: [hit(8, 43, 56, { knockdown: true })],
   }),
-  specialMotion: skill('压阵冲角', '慢起手冲破格挡', 39, {
-    velocityEvents: [step(10, 11)], hitboxes: [hit(13, 55, 76, { guardBreak: true, knockbackX: 10, knockdown: true })],
+  specialMotion: skill('奥特重手刀', '高举手刀，踏步劈开格挡', 39, {
+    velocityEvents: [step(10, 11)], hitboxes: [hit(13, 48, 76, { guardBreak: true, knockbackX: 10, knockdown: true })],
   }),
-  airSpecial: skill('返照', '后退发出斜下光矢', 23, {
-    velocityEvents: [step(3, -2.5, -2)], projectiles: [shot('shard', jade, 6, 8, 48, { vy: 4 })],
+  airSpecial: skill('奥特飞踢', '斜向俯冲，脚跟把对手压向地面', 23, {
+    velocityEvents: [step(3, 7, 4)], hitboxes: [hit(4, 51, 52, { endFrame: 13, knockdown: true, knockbackY: 12 })],
   }),
-  super1: skill('棱镜直击', '盾心射出短程光束', 44, {
-    projectiles: [cannon(11, 218, -27, 4, 33)],
-  }),
-  superUp: skill('擎天壁垒', '重盾托起对手，连发光矢追空', 56, {
-    aiRange: 98, velocityEvents: [step(4, 7)],
-    hitboxes: [hit(9, 74, 98, { height: 62, offsetY: -35, knockbackX: 3, knockbackY: -6 })],
-    projectiles: [12, 16, 20].map((frame) => shot('shard', jade, frame, 9, 57, {
-      offsetY: -42, vy: -1.9, height: 44, width: 36, knockbackY: -2, knockdown: frame === 20,
+  super1: skill('手里剑光线·连射', '交替挥臂，三道白色光矢越打越快', 42, {
+    aiRange: 430, projectiles: [7, 15, 21].map((frame, i) => shot('ultraRay', ray, frame, 10 + i * 2, 44, {
+      width: 32, height: 16, hitstop: 5, knockdown: i === 2,
     })),
   }),
-  superDown: skill('日冕贯城', '长蓄力后贯穿远处，可跳开', 62, {
-    groundOnly: true, aiRange: 390, projectiles: [cannon(19, 370, -28, 6, 47)],
-    vfxEvents: [{ frame: 2, kind: 'chargeVortex', offsetX: 22, offsetY: -26, color: jade, duration: 17 }],
+  superUp: skill('八分光轮', '跃起掷出两轮截空，落地后再投出巨轮', 65, {
+    groundOnly: true, aiRange: 435, superFreezeFrames: 24, showSkillBanner: false,
+    velocityEvents: [step(6, 0.8, -5), step(23, 0)],
+    sfxEvents: [{ frame: 2, sfx: 'ultraRise', charge: true }],
+    projectiles: [12, 21, 35].map((frame, i) => shot('ultraSlash', wheel, frame, 11 + i, i === 2 ? 142 : 62, {
+      width: i === 2 ? 62 : 42, height: i === 2 ? 41 : 30, vy: [0.6, -0.5, 0][i], hitstun: 28,
+      hitstop: i === 2 ? 11 : 5, knockbackX: i === 2 ? 10 : 2, knockdown: i === 2, knockbackY: i === 2 ? -7 : 0,
+    })),
+  }),
+  superDown: skill('斯派修姆光线', '右手竖、左手横，交叉后沿胸高持续照射', 72, {
+    groundOnly: true, aiRange: 340, superFreezeFrames: 27, showSkillBanner: false,
+    sfxEvents: [{ frame: 2, sfx: 'ultraRise', charge: true }], projectiles: [spacium(SPACIUM_FRAME, 410, 23, 6, 47)],
   }),
 });
 
-const turret = form('awakened', {
-  name: '光闸', tip: '卸下重盾，近拳更快、攻击更短', reach: 41, stride: 0.7, startup: 3, power: 32,
-  lights: ['闪铆', '棱肘', '肋炮', '回膝', '开闸'], projectile: 'shard', color: sun, speed: 11,
+const shin = form('awakened', {
+  name: '飞行', tip: '长臂截击，贴近转踢，最后俯身贯拳', reach: 46, stride: 0.7, startup: 3, power: 32,
+  lights: ['长拳', '返手刀', '侧踢', '压掌', '飞行冲拳'], projectile: 'ultraSlash', color: ray, speed: 12,
 }, {
-  specialNeutral: skill('双管校射', '上下两路快速直射', 24, {
-    projectiles: [shot('shard', jade, 5, 12, 24, { offsetY: -37 }), shot('shard', sun, 8, 12, 27, { offsetY: -13 })],
+  specialNeutral: skill('八分光轮·速投', '手掌向前平掷，出手后可再变换高度', 24, {
+    projectiles: [shot('ultraSlash', wheel, 6, 12, 51, { width: 34, height: 17 })],
   }),
-  specialForward: skill('抵肩炮', '小盾顶撞，肩炮补射', 25, {
-    velocityEvents: [step(2, 8)], hitboxes: [hit(5, 43, 25)], projectiles: [shot('shard', sun, 9, 10, 31)],
+  specialForward: skill('飞行突击', '身体横飞，连续两拳贯出', 28, {
+    velocityEvents: [step(2, 13), step(6, 6)], launcherCancelFrame: 10, cancelEnd: 20,
+    hitboxes: [hit(5, 49, 25), hit(10, 52, 32)],
   }),
-  specialBack: skill('反冲架', '利用炮火后坐力拉开距离', 26, {
-    velocityEvents: [step(5, -12)], projectiles: [shot('shard', jade, 5, 8, 48, { width: 35, knockbackX: 6 })],
+  specialBack: skill('反冲光轮', '倒跃并甩出飞轮，留出着陆空间', 27, {
+    velocityEvents: [step(3, -6, -3)], projectiles: [shot('ultraSlash', wheel, 6, 9, 48, { width: 35, vy: 0.6, knockbackX: 6 })],
   }),
-  specialUp: skill('仰角连射', '依次抬高炮口拦跳', 27, {
-    projectiles: [0, 1, 2].map((i) => shot('shard', sun, 5 + i * 4, 8, 21, { vy: -1 - 2 * i, offsetY: -32 })),
+  specialUp: skill('升空飞拳', '竖臂腾空，打落跳入的对手', 31, {
+    velocityEvents: [step(4, 5, -7)], hitboxes: [hit(5, 50, 58, { knockbackY: -10 })],
   }),
-  specialDown: skill('折光陷阱', '向前架设短时棱镜', 29, {
-    projectiles: [shot('shard', jade, 9, 0, 49, { offsetX: 54, height: 41, width: 32, lifeFrames: 43, knockbackY: -6 })],
+  specialDown: skill('低抛光轮', '压低手臂从贴地位置放出光轮', 29, {
+    projectiles: [shot('ultraSlash', wheel, 9, 7, 51, { height: 14, width: 31, knockdown: true })],
   }),
-  specialMotion: skill('灼孔', '短程多段切割，最后推开', 35, {
-    projectiles: [cannon(10, 100, -25, 3, 24)],
+  specialMotion: skill('斯派修姆·短射', '交叉组臂，短距离持续放电', 35, {
+    projectiles: [spacium(10, 110, 17, 3, 24)],
   }),
-  airSpecial: skill('落光叉', '俯射两道分叉光矢', 22, {
-    projectiles: [shot('shard', sun, 4, 9, 26, { vy: 3 }), shot('shard', jade, 5, 5, 28, { vy: 6 })],
+  airSpecial: skill('空中光轮', '腾空后斜向地面连掷两轮', 22, {
+    projectiles: [shot('ultraSlash', wheel, 4, 9, 26, { vy: 3 }), shot('ultraSlash', wheel, 8, 6, 28, { vy: 5 })],
   }),
-  super1: skill('三段贯流', '三次平射，弹速逐次加快', 36, {
-    projectiles: [0, 1, 2].map((i) => shot('shard', i === 1 ? jade : sun, 6 + i * 6, 7 + i * 2, 37, { width: 34 })),
-  }),
-  superUp: skill('扇面迎空', '肩炮向前上方扇射，近身可多中', 40, {
-    aiRange: 173, projectiles: [0, -2, -4, -6].map((vy, i) => shot('shard', i % 2 ? sun : jade, 7 + i * 2, 10, 32, {
-      vy, offsetY: -29, height: 22, knockbackX: 2, knockbackY: -1.8,
+  super1: skill('八分光轮·分裂', '从高到低分出三道旋刃，封住不同高度', 41, {
+    aiRange: 295, projectiles: [0, 1, 2].map(i => shot('ultraSlash', wheel, 9 + i * 4, 10 + i, 38, {
+      width: 39, height: 21, vy: (i - 1) * 0.35, knockdown: i === 2,
     })),
   }),
-  superDown: skill('贴地扫线', '低位连续照射，跳跃可躲', 41, {
-    aiRange: 300, groundOnly: true, projectiles: [cannon(9, 291, -12, 4, 31)],
+  superUp: skill('八分光轮·扇射', '连续抬臂，以扇形光轮截空，近身可多中', 40, {
+    aiRange: 160, projectiles: [0, -1.6, -3.2, -4.8].map((vy, i) => shot('ultraSlash', wheel, 6 + i * 3, 10, 32, {
+      vy, width: 32, height: 25, knockbackX: 1.5, knockbackY: -2.7,
+    })),
+  }),
+  superDown: skill('斯派修姆·低射', '俯身持续照射对方下盘，跳跃可避开', 43, {
+    aiRange: 265, groundOnly: true, projectiles: [spacium(10, 295, 16, 4, 31)],
   }),
 });
 
-export const YAOLEI_CONFIG = fighter({
-  id: 'yaolei', name: '曜垒', title: '棱镜卫士', theme: 'prism',
-  burstEffect: 'dashRing',
-  archetype: '塔盾推进 · 肩炮封线', description: '重盾挡在身前逼退对手。开匣后肩炮分路，压制地面和空中。',
+export const YAOLEI_CONFIG = choreograph(fighter({
+  id: 'yaolei', name: '曜垒', title: '奥特曼', theme: 'ultra',
+  archetype: '手刀 · 光轮 · 光线', description: '初代交叉双臂放出光线。爆气切换为新·奥特曼，擅长飞行突击和光轮截空。',
   maxHp: 1070, walkSpeed: 2.8, jumpVelocity: -10.4, doubleJumpVelocity: -9,
   dashSpeed: 8.7, dashFrames: 11, hurtboxWidth: 28, hurtboxHeight: 48,
-  paletteP1, burstPalette,
-  paletteP2: { ...paletteP1, outfitPrimary: '#879ecd', outfitShadow: '#25365e', outfitSecondary: '#322854', accent: '#dfa7ff' },
-}, shield, turret, '开匣', '盾瓣展开，肩炮分路射击');
+  paletteP1, paletteP2: { ...paletteP1, outfitPrimary: '#486bed', outfitShadow: '#252d77', accent: '#c1fffb' },
+  burstPalette: {
+    ...paletteP1, outfitPrimary: '#b80f28', outfitShadow: '#740e28', outfitSecondary: '#aec5d4',
+    boot: '#53677f', auraPrimary: '#f8f2bd', auraSecondary: '#d8faff'
+  },
+}, classic, shin, '新·奥特曼', '游戏内版本切换，改用飞行冲击和多方向光轮'), choreography(false), choreography(true), staging);
 
-export const YAOLEI = { config: YAOLEI_CONFIG, art };
+export const YAOLEI = { config: YAOLEI_CONFIG, art, sounds };

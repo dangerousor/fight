@@ -1,177 +1,219 @@
-import { at } from '../../equipment';
-import { drawStrike, ellipse, glint, polygon } from '../../finisherArt';
-import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE, skyCore } from '../../../engine/finishers';
-import { GROUND_Y, type FighterRuntime } from '../../../engine/types';
-import { bodyBounds, type FighterArt } from '../module';
+import { CORE_IMPACT, CORE_RELEASE, skyCore } from '../../../engine/finishers';
+import { poseIndex } from '../../../engine/poses';
+import { GROUND_Y, type FighterRuntime, type Joint } from '../../../engine/types';
+import { arc, disc, ease, fragments, glow, impactOrigin, turn, unit, white } from '../../duelSupers';
+import { drawTrace, ellipse, glint, polygon } from '../../finisherArt';
+import { bodyBounds, type FighterArt, type ShotPainter } from '../module';
+import { paint } from './pose';
 
 type Ink = CanvasRenderingContext2D;
 
-export const art: FighterArt = {
-  model: {
-    kind: 'clips',
-    gearOnBurstOnly: true,
-    superFrames: {
-      blinkBlast(frame) {
-        if (frame < BLINK_FRAME) return Math.floor(frame / 4);
-        if (frame < 16) return 3;
-        if (frame < 33) return 4 + Math.floor(frame / 3) % 3;
-        return frame < 40 ? 7 : 8;
-      },
-      skyCore(frame) {
-        if (frame < CORE_RELEASE) return Math.min(2, Math.floor(frame / 5));
-        return Math.min(6, 3 + Math.floor((frame - CORE_RELEASE) / 5));
-      },
-    },
-    pose(p, anim, _frame, awake) {
-      if (awake && anim === 'idle') {
-        const bob = p.hipY - 42;
-        p.frontHand = [49, 32 + bob]; p.backHand = [21, 31 + bob]; p.backFoot = [15, 57];
-      }
-    },
-    head(g, x, y, p, burst) {
-      const paint = at(g, x, y);
-      const lift = burst ? 2 : 0;
-      paint(p.hair, -4, 5, -8, 2, -6, 1, -11, 0, -7, -3, -13, -7, -6.5, -6,
-        -10, -11 - lift, -3, -8, -3.5, -13 - lift, 1, -9, 5.5, -12 - lift, 5, -8, 9, -8,
-        5, -4, 6, -1, 2, -3.5, -1, 0.5, -2, -3, -3.5, 2);
-      paint(p.hairHighlight, -9, -9, -2, -6.5, -6, -6, -3, -4.5, -8, -6);
-      paint(p.hairHighlight, -2.5, -11 - lift, 1, -7.5, 5, -11 - lift, 2.5, -6, -1, -6);
-      paint(p.accent, 5, -8, 8, -8, 4.5, -6.5);
-      paint(p.outfitShadow, -8, -2.5, 4.5, -4, 5.5, -2.5, -7, -0.5);
-      paint(p.outfitPrimary, -8, -3, 4, -4, 5, -3, -7, -1.5);
-      paint(p.hair, -3, -6, 1, -5, -1, 0.5);
-    },
-    scarf(g, pose, pal, wave) {
-      const x = pose.hipX;
-      const y = pose.hipY - 4;
-      g.polygon(pal.outfitSecondary, x, y - 2, x - 10, y, x - 22, y + 4 + wave, x - 17, y + 5 + wave,
-        x - 20, y + 7 + wave, x - 9, y + 3, x, y + 1);
-      g.polygon(pal.accent, x, y, x - 11, y + 2, x - 15, y + 10 - wave, x - 9, y + 4);
-    },
-    equipment(g, pose, p) {
-      for (const [hx, hy] of [pose.frontHand, pose.backHand]) {
-        const fist = at(g, hx, hy);
-        fist(p.outfitShadow, -9, -7, -3, -4, -2, -7, 4, -3, 4, 2, -4, 5, -10, 3, -6, 1);
-        fist(p.auraPrimary, -9, -6, 0, -2, -1, -5, 3, -2, 2, 1, -4, 4, -8, 3, -4, 1);
-        fist('#fff8d0', -5, -3, 2, -1, 3, 2, -1, 1);
-        fist(p.outfitShadow, -3, -2, -2, -2, -1, 3, -2, 3);
-      }
-    },
-  },
-  portrait: (f) => f.moveAwakened ? 'sprite' : 'flameEye',
-  bounds: (f) => bodyBounds(f, 36, f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT ? 121 : 62),
-  action(c, f, _opponent, still) {
-    const kind = f.currentMove?.ultimate;
-    if (kind !== 'skyCore' && kind !== 'blinkBlast') {
-      if (f.moveAwakened) drawStrike(c, f, 'arc');
-      return;
+function wave(c: Ink, length: number, h: number, time: number) {
+  glow(c, 0, 0, h * 3.5, '#0bcfff', 0.94);
+  const pressure = c.createLinearGradient(0, -h * 2.55, 0, h * 2.55);
+  pressure.addColorStop(0, '#005eff00');
+  pressure.addColorStop(0.5, '#007effde');
+  pressure.addColorStop(1, '#005eff00');
+  c.fillStyle = pressure;
+  c.fillRect(0, -h * 2.55, length, h * 5.1);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 8; i++) {
+      const pulse = (i * 0.37 + time * 0.046) % 1;
+      const x = length * pulse, y = side * h * (1.21 + 0.82 * pulse);
+      polygon(c, i % 2 ? '#4ffcffad' : '#329effa3', 0, side * h * 0.46, x, y,
+        x * 0.57, y * 0.67, Math.min(length, x + 35), y * 0.9, 0, side * h * 0.1);
     }
-    const clock = still ? 0 : f.stateFrame;
-    c.save();
-    if (kind === 'skyCore') {
-      drawCore(c, f, clock);
-    } else {
-      c.translate(f.x, f.y);
-      c.scale(f.facing, 1);
-      drawFlash(c, f.stateFrame, clock);
-    }
-    c.restore();
-  },
-  aura(ctx, f, frameCount) {
-    const cx = Math.round(f.x);
-    const cy = Math.round(f.y - 26);
-    const pal = f.config.burstPalette;
-    // Surging golden flame tongues + crackling pixel lightning arcs
-    for (let i = 0; i < 6; i++) {
-      const phase = (frameCount * 0.25 + i * 1.1) % (Math.PI * 2);
-      const fx = cx + Math.round(Math.sin(phase * 1.7 + i) * 14);
-      const fh = 24 + Math.round(Math.abs(Math.cos(phase)) * 22);
-      ctx.fillStyle = i % 2 === 0 ? pal.auraPrimary : '#fb923c';
-      ctx.globalAlpha = 0.45;
-      ctx.fillRect(fx - 4, f.y - fh, 8, fh);
-      ctx.fillStyle = '#fffbeb';
-      ctx.globalAlpha = 0.6;
-      ctx.fillRect(fx - 2, f.y - Math.round(fh * 0.65), 4, Math.round(fh * 0.55));
-    }
-    // Crackling arcs every few frames
-    if (frameCount % 6 < 3) {
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = '#fef9c3';
-      ctx.lineWidth = 1;
-      const side = frameCount % 12 < 6 ? 1 : -1;
-      ctx.beginPath();
-      ctx.moveTo(cx + side * 14, cy - 18);
-      ctx.lineTo(cx + side * 20, cy - 6);
-      ctx.lineTo(cx + side * 13, cy + 4);
-      ctx.lineTo(cx + side * 19, cy + 16);
-      ctx.stroke();
-    }
-  },
+    polygon(c, '#a0ffff', -4, 0, -h * 1.62, side * h * 1.85, h * 0.43, side * h * 0.45);
+  }
+  for (const [size, color] of [[1.4, '#0073ff6b'], [1.05, '#186bff'], [0.87, '#43eaff'], [0.53, '#ffffff']] as const) {
+    const r = size * h;
+    polygon(c, color, -4, 0, 1, -r * 0.62, length * 0.8, -r, length, -r * 0.8,
+      length + r * 0.6, 0, length, r * 0.9, length * 0.6, r, 1, r * 0.62);
+    disc(c, 1, 0, r * 0.8, color);
+  }
+  const streaks = length < 150 ? 3 : 7;
+  for (let i = 0; i < streaks; i++) {
+    const t = (time * 0.065 + i / streaks) % 1;
+    const x = t * length;
+    const y = (i % 2 ? 1 : -1) * h * (0.8 + 0.24 * Math.cos(3 * time + i));
+    polygon(c, white, x, y, Math.max(0, x - 45), y - 2, x + 6, y - 3);
+    ellipse(c, i % 3 ? '#efffff' : '#a9fbff', x, 0, h * (0.21 + 0.38 * t), h * (1.08 + t), 0.14, 1.4);
+  }
+  ellipse(c, '#8aeaff', h * 0.8, 0, h * 0.56, h * 2.2, -0.07, 2);
+  glint(c, 6, 0, h * 1.34);
+}
+
+const bolt: ShotPainter = (c, p, frame, still) => {
+  c.translate(p.x, p.y);
+  c.scale(p.facing, 1);
+  c.rotate(Math.atan2(p.vy, Math.abs(p.vx)));
+  const r = p.height / 2;
+  const age = p.maxLife - p.life;
+  const tail = Math.min(r * 6, 10 + age * Math.hypot(p.vx, p.vy));
+  glow(c, 0, 0, r * 3.4, p.colorPrimary, 0.93);
+  for (const s of [-1, 1]) {
+    polygon(c, p.colorPrimary + 'a0', -tail, s * r * 1.3, 0, -s * r, -r * 1.4, s * r * 0.63);
+    polygon(c, '#fff8cb', -tail * 0.88, s * r, 0, 0, -r, s * r * 0.61);
+  }
+  polygon(c, p.colorPrimary, -r * 3.6, 0, 0, -r, 0, r);
+  disc(c, 0, 0, r, p.colorPrimary);
+  disc(c, 0, 0, r * 0.7, '#ffffff');
+  arc(c, white, r + 1, r + 1, still ? 0 : frame * 0.5, 1.15);
 };
 
-function drawCore(c: Ink, f: FighterRuntime, clock: number): void {
-  const orb = skyCore(f);
+function spirit(c: Ink, f: FighterRuntime, clock: number) {
+  const ball = skyCore(f);
   const age = f.stateFrame - CORE_IMPACT;
   if (age > 19) return;
   if (age < 0 && f.target) {
-    const radius = 60 + (1 - Math.min(f.stateFrame / CORE_IMPACT, 1)) * 20;
-    ellipse(c, '#96f9ff', f.target.x, GROUND_Y - 1, radius, 4, 0, 0.9);
-    ellipse(c, '#60cfff', f.target.x, GROUND_Y - 1, radius * 0.6, 2, 0, 0.7);
+    ellipse(c, '#6ef6ff', f.target.x, GROUND_Y - 2, 72, 6, 0, 1.4);
+    ellipse(c, '#efffff', f.target.x, GROUND_Y - 2, 72 * (1 - f.stateFrame / CORE_IMPACT), 3, 0, 1);
   }
-  c.translate(orb.x, orb.y);
-  const r = orb.radius + Math.max(0, age) * 3.5;
-  c.globalAlpha = age > 10 ? (20 - age) / 10 : 1;
-  const aura = c.createRadialGradient(-r * 0.13, -r * 0.18, 0, 0, 0, r * 1.55);
-  aura.addColorStop(0, '#ffffff');
-  aura.addColorStop(0.32, '#e6fffd');
-  aura.addColorStop(0.5, '#72ecff');
-  aura.addColorStop(0.61, '#138fea');
-  aura.addColorStop(0.64, '#d1ffff');
-  aura.addColorStop(0.68, 'rgba(0,181,255,.66)');
-  aura.addColorStop(1, 'rgba(12,105,226,0)');
-  c.fillStyle = aura;
-  c.fillRect(-r * 1.6, -r * 1.6, r * 3.2, r * 3.2);
-  for (let i = 0; i < 3; i++) {
-    ellipse(c, i === 0 ? '#ffeeab' : '#eaffff', 0, 0, r * (1.18 + 0.07 * i), r * (0.36 + 0.1 * i),
-      clock * 0.045 + i * 1.1, i === 0 ? 1.6 : 0.7);
+  c.translate(ball.x, ball.y);
+  const r = ball.radius + Math.max(0, age) * 3.5;
+  c.globalAlpha = unit((19 - age) / 10);
+  if (age >= 0) {
+    const spread = ease((age + 1) / 19);
+    c.save();
+    c.translate(0, GROUND_Y - ball.y);
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 7; i++) {
+        const x = s * (54 + spread * 103) * (0.26 + i * 0.118);
+        const y = -(128 - i * 17) * (1 - age / 24);
+        polygon(c, i % 2 ? '#2086ffb0' : '#64ebffc2', 0, -6, x * 0.57, y * 0.58, x, y, x * 0.64, -6);
+        polygon(c, '#d6ffff', x * 0.45, -5, x, y, x * 0.54, -5);
+      }
+    }
+    if (clock) fragments(c, '#71eaff', spread, 129);
+    ellipse(c, white, 0, -3, 43 + spread * 155, 10 + spread * 8, 0, 2.4);
+    c.restore();
   }
-  for (let i = 0; i < 22; i++) {
+  if (age < 0 && f.stateFrame <= CORE_RELEASE) {
+    for (let i = 0; i < 16; i++) {
+      const side = i % 2 ? 1 : -1;
+      const t = (clock / 24 + i * 0.17) % 1;
+      const x = side * (54 + i * 11), y = 49 + i % 4 * 14;
+      const stream = (u: number): Joint => [x * (1 - u), y * (1 - u) ** 2 - Math.sin(Math.PI * u) * (i % 4) * 17];
+      c.beginPath();
+      for (let j = 0; j < 9; j++) c.lineTo(...stream(unit(t - 0.48 + j * 0.06)));
+      c.strokeStyle = i % 3 ? '#7cf6ffa1' : '#fff098c4';
+      c.lineWidth = 1.6;
+      c.stroke();
+      glint(c, ...stream(t), 3 + 4 * t);
+    }
+  }
+  glow(c, 0, 0, r * 2.45, '#36dcff', 1);
+  for (let i = 0; i < 7; i++) {
+    const t = (i / 7 + clock * 0.018) % 1;
+    c.save();
+    c.rotate(turn * t);
+    arc(c, i % 2 ? '#7cfcffbd' : '#71a6ffea', r * 1.7, r * 1.16, 0.1, 1.6);
+    glint(c, r * 1.6, r * 0.1, 3.3);
+    c.restore();
+  }
+  disc(c, 0, 0, r, '#0788fd');
+  disc(c, 0, 0, r * 0.92, '#8bffff');
+  disc(c, -1, -2, r * 0.8, white);
+  for (let i = 0; i < 5; i++) {
+    ellipse(c, i ? '#ecffff' : '#ffed80', 0, 0, r * 1.07, r * (0.41 + i * 0.11), clock * 0.06 + i * 1.1, 1.2);
+  }
+  for (let i = 0; i < 32; i++) {
     const a = i * 2.4 + clock * 0.018;
     const t = ((i * 17 + clock * 3) % 57) / 57;
-    const distance = r + (age < 0 ? (1 - t) * (f.stateFrame < CORE_RELEASE ? 58 : 15) : t * 53);
-    const x = Math.cos(a) * distance;
-    const y = Math.sin(a) * distance;
+    const d = r + (age < 0 ? (1 - t) * (f.stateFrame < CORE_RELEASE ? 85 : 14) : t * 56);
+    const x = Math.cos(a) * d, y = Math.sin(a) * d;
     if (i % 3 === 0) glint(c, x, y, 2 + 3 * t);
-    else polygon(c, i % 2 ? '#5eeaff' : '#fff5ae', x, y - 1, x * 1.19, y * 1.19, x + 1.5, y + 1);
+    else polygon(c, i % 2 ? '#5eeaff' : '#fff5ae', x, y - 1, x * 1.24, y * 1.24, x + 1.5, y + 1);
   }
   if (age >= 0) {
-    ellipse(c, '#ffffff', 0, 21, r * 1.45, r * 0.2, 0, 2);
-    ellipse(c, '#7ae8ff', 0, 20, r * 1.9, r * 0.24, 0, 1);
+    ellipse(c, white, 0, 20, r * 1.55, r * 0.21, 0, 2);
+    ellipse(c, '#7ae8ff', 0, 21, r * 1.9, r * 0.24, 0, 1);
   }
 }
 
-function drawFlash(c: Ink, frame: number, clock: number): void {
-  if (frame < 16) {
-    const x = frame < BLINK_FRAME ? -5 : 0;
-    ellipse(c, '#88edff', x, -21, 11 + frame * 0.35, 7, clock * 0.16, 1);
-    glint(c, x, -21, 6 + frame, '#adfdff');
-    return;
+function charge(c: Ink, [x, y]: Joint, [u, v]: Joint, t: number, time: number) {
+  c.translate((x + u) / 2, (y + v) / 2);
+  const r = 2 + t * 8;
+  glow(c, 0, 0, 3.7 * r, '#00afff', 0.94);
+  for (const d of [-1, 1]) {
+    ellipse(c, '#8defff', 0, 0, 2.4 * r, r * 0.63, d * (0.6 + time * 0.08), 1.2);
   }
-  if (frame > 36) return;
-  c.translate(21, -29);
-  const fade = Math.min(1, (37 - frame) / 7);
-  const width = (25 + Math.sin(clock * 1.2) * 3) * fade;
-  const length = 103 * Math.min(1, (frame - 13) / 4);
-  c.globalAlpha = fade;
-  for (const [scale, color] of [[1.25, '#126ae0'], [1, '#27deff'], [0.69, '#cfffff'], [0.42, '#ffffff']] as const) {
-    const h = width * scale;
-    polygon(c, color, -5, 0, 0, -h * 0.35, length * 0.79, -h, length * 0.7, -h * 0.58,
-      length + h * 0.8, -h * 0.4, length, 0, length + h, h * 0.57, length * 0.75, h * 0.5,
-      length * 0.93, h, 0, h * 0.32);
+  for (let i = 0; i < 7; i++) {
+    c.rotate(turn / 7 + time * 0.007);
+    polygon(c, '#91faff', 1, 0, r * (i % 2 ? 2.1 : 3.7), -0.4, r, 1);
   }
-  for (let i = 0; i < 4; i++) {
-    const t = ((clock * 5 + i * 26) % 104) / 104;
-    ellipse(c, i % 2 ? '#fff2ae' : '#fff', length * t, 0, 4 + 6 * t, width * (0.55 + t), 0.15, 1.4);
-  }
-  glint(c, 4, 0, 17 * fade);
+  disc(c, 0, 0, r, '#41d8ff');
+  disc(c, 0, 0, r * 0.74, white);
 }
+
+export const art: FighterArt = {
+  model: { kind: 'poses', paint, borrowsOutfit: () => false },
+  awakenedPreview: { x: 0, scale: 0.9 },
+  portrait: f => ({ tile: f.moveAwakened ? 7 : 6, motif: 'flare', borrowsOutfit: false }),
+  bounds: f => bodyBounds(f, 42, f.currentMove?.ultimate === 'skyCore' && f.stateFrame < CORE_IMPACT ? 124 : 66),
+  shots: {
+    orb: bolt, groundWave: bolt,
+    beam(c, p, frame, still) {
+      c.translate(p.x, p.y);
+      c.scale(p.facing, 1);
+      wave(c, p.width, p.height / 2, still ? 0 : frame);
+    },
+  },
+  impacts: {
+    kiBurst(c, v, t, still) {
+      impactOrigin(c, v, t, still);
+      const r = 6 + ((v.impact?.stop ?? 0) > 6 ? 42 : 26) * (still ? 0.5 : ease(t));
+      glow(c, 0, 0, r * 1.55, v.color, 0.57);
+      for (let i = 0; i < 11; i++) {
+        c.rotate(turn / 11);
+        polygon(c, i % 2 ? white : v.color, r * 0.48, -1.6, r * (1 + (i % 3) * 0.42), 0, r * 0.55, 1.6);
+      }
+      ellipse(c, '#caffff', 0, 0, r * 0.65, r, 0, 2);
+    },
+  },
+  action(c, f, _opponent, still) {
+    const n = f.stateFrame;
+    if (f.currentMove?.ultimate === 'skyCore') {
+      c.save();
+      spirit(c, f, still ? 0 : n);
+      c.restore();
+    } else if (f.currentMove?.ultimate === 'blinkBlast' && n >= 16 && n < 35) {
+      const zone = f.currentMove.hitboxes[0];
+      c.save();
+      c.translate(f.x + f.facing * (zone.offsetX - zone.width / 2), f.y + zone.offsetY);
+      c.scale(f.facing, 1);
+      wave(c, zone.width, zone.height / 2 * unit((35 - n) / 4), still ? 0 : n);
+      c.restore();
+    }
+  },
+  overlay(c, f, still) {
+    const m = f.currentMove, n = f.stateFrame;
+    if (!m?.track) return;
+    const [, pose] = m.track[poseIndex(m.track, n)];
+    const time = still ? 0 : n;
+    if ((m.id === 'super1' || m.ultimate === 'blinkBlast' || (f.moveAwakened && m.id === 'superDown')) &&
+      n < (m.projectiles?.[0].frame ?? 16) && pose.gesture === 'palm') {
+      charge(c, pose.hand, pose.offHand, unit(n / 12), time);
+    } else if (m.id === 'specialDown' && !f.moveAwakened && n >= 7 && n < 15) {
+      c.translate(0, -24);
+      arc(c, '#fdf5b2', 34 + n * 2, 28, -1.2, 2);
+    } else drawTrace(c, m.track, n, f.moveAwakened ? '#ffce37' : '#9cefff', still);
+  },
+  aura(c, f, clock, still) {
+    c.translate(f.x, f.y - 1);
+    const rise = f.currentMove?.id === 'burst' ? 1.34 : 1;
+    glow(c, 0, -23, 55 * rise, '#ffb70d', 0.68);
+    for (const s of [-1, 1]) {
+      c.save();
+      c.scale(s, 1);
+      for (let i = 0; i < 8; i++) {
+        const t = (clock * 0.027 + i * 0.127) % 1, x = 10 + 13 * Math.sin(t * Math.PI);
+        const y = -t * 48, h = (12 + 16 * Math.sin(i * 4) ** 2) * rise;
+        c.globalAlpha = still ? 0.32 : 0.38 + t * 0.36;
+        polygon(c, '#ffb800', 5, y, x, y + 3, x + 6, y - h * 0.6, x, y - 6, x - 6, y - h, x - 8, y - 4);
+        polygon(c, '#fffaa4', x - 8, y, x - 2, y + 3, x + 2, y - h * 0.54, x - 4, y - 6, x - 6, y - h * 0.7);
+      }
+      c.restore();
+    }
+  },
+};

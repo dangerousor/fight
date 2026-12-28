@@ -80,11 +80,11 @@ const longBlade = form('normal', {
     sfxEvents: [{ frame: 1, sfx: 'bladeSplit' }, { frame: SHELL_BREAK, sfx: 'shellShatter' }],
     hitboxes: [
       hit(TENSA_LIFT, 68, 82, {
-        offsetX: 0, offsetY: -58, width: 68, height: 116, launches: true, knockbackY: -8.2, knockbackX: 0.6,
+        anchor: 'target', offsetX: 0, offsetY: -58, width: 68, height: 116, launches: true, knockbackY: -8.2, knockbackX: 0.6,
         hitstun: 30, hitstop: 6, sfx: 'bladeHit', impact: 'edgeSpark', sparkColor: '#99efff',
       }),
       hit(TENSA_SPLIT, 86, 192, {
-        offsetX: 0, offsetY: -99, width: 86, height: 198, knockdown: true, knockbackY: -10.8, knockbackX: 5.4,
+        anchor: 'target', offsetX: 0, offsetY: -99, width: 86, height: 198, knockdown: true, knockbackY: -10.8, knockbackX: 5.4,
         hitstop: 12, sfx: 'skyCut', impact: 'edgeSpark', sparkColor: '#76dfff',
       }),
     ],

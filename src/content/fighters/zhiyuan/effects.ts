@@ -16,7 +16,9 @@ function drawTailStar(c: Ink, index: number, r: number, clock: number) {
     return;
   }
   const [color, light] = tailBlades[index];
-  glow(c, 0, 0, r * 1.55, color, 0.78);
+  glow(c, 0, 0, r * 1.91, color, 0.86);
+  arc(c, color, r * 1.18, r * 0.86, clock * 0.14 + index, 1.4);
+  arc(c, light, r * 1.21, r * 0.9, clock * 0.14 + index + Math.PI, 0.9);
   windBlades(c, r, r * 0.68, clock + index * 2, color);
   const core = r * 0.42;
   ellipse(c, light, 0, 0, core + 0.8, core + 0.8);
@@ -91,14 +93,19 @@ export function drawVolley(c: Ink, p: ProjectileEntity, _frame: number, still: b
   if (!p.volley) return;
   const age = p.maxLife - p.life - 1;
   let x = p.x, y = p.y;
-  for (let i = 1; !still && i <= Math.min(6, age); i++) {
+  const trail = p.volley.index === VOLLEY_CLONES ? 10 : 8;
+  for (let i = 1; !still && i <= Math.min(trail, age); i++) {
     const prev = volleyPoint(p.volley, age - i);
     c.strokeStyle = p.colorPrimary;
-    c.lineWidth = (7 - i) * p.width / 25;
-    c.globalAlpha = (7 - i) / 11;
+    c.lineWidth = (trail + 1 - i) * p.width / 25;
+    c.globalAlpha = (trail + 1 - i) / (trail + 3);
+    c.lineCap = 'round';
     c.beginPath();
     c.moveTo(x, y);
     c.lineTo(...prev);
+    c.stroke();
+    c.strokeStyle = white;
+    c.lineWidth *= 0.22;
     c.stroke();
     [x, y] = prev;
   }
@@ -110,7 +117,7 @@ export function drawVolley(c: Ink, p: ProjectileEntity, _frame: number, still: b
 
 function spiralImpact(c: Ink, t: number, storm: boolean, still: boolean) {
   const open = ease(t * 2.5);
-  const r = (storm ? 101 : 78) * open;
+  const r = (storm ? 105 : 86) * open;
   glow(c, 0, -r * 0.5, r * 1.52, ice, 0.83);
   c.save();
   c.globalCompositeOperation = 'screen';

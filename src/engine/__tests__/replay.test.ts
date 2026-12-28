@@ -82,6 +82,33 @@ describe('practice recordings', () => {
     expect(strike(34, true)).toMatchObject([{ outcome: 'break' }]);
     expect(strike(250, false)).toEqual([]);
   });
+
+  it('rewinds the sun step across expiry without turning a retreating afterimage into another slash', () => {
+    const config = getFighterById('minglv');
+    const state = createMatchState({
+      mode: 'training', aiDifficulty: 'normal', p1Config: config, p2Config: getFighterById('zhiyuan'),
+      p1Assist: XUANFENG_ASSIST, p2Assist: PANYAN_ASSIST,
+    });
+    const tape = new PracticeTape();
+    state.fighters[0].burstFrames = 1;
+    state.fighters[1].x = state.fighters[0].x + 34;
+    const contacts: number[] = [];
+    for (let frame = 1; frame <= 50; frame++) {
+      const input = { ...createEmptyInput(), left: frame === 1, specialPressed: frame === 1 };
+      const pair: [InputSnapshot, InputSnapshot] = [input, createEmptyInput()];
+      const events = stepMatch(state, pair);
+      tape.record(state, pair, events);
+      if (events.some(e => e.type === 'contact')) contacts.push(frame);
+    }
+    const retreat = tape.restore(8);
+    expect(retreat.fighters[0].burstFrames).toBe(0);
+    const ghost = retreat.vfx.find(v => v.kind === 'dashAfterimage');
+    expect(ghost?.move).toBe(config.awakened.moves.specialBack);
+    expect(ghost?.burstActive).toBe(true);
+    expect(contacts).toEqual([12]);
+    expect(tape.restore(contacts[0]).fighters[1].hp).toBe(state.fighters[1].hp);
+    expect(tape.restore(tape.last).vfx.some(v => v.kind === 'dashAfterimage')).toBe(false);
+  });
 });
 
 describe('on-demand playback', () => {

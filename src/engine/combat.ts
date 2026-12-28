@@ -187,8 +187,8 @@ export function getFighterHurtbox(f: FighterRuntime): Rect {
 
 export function getHitboxWorldRect(f: FighterRuntime, hb: HitboxSpec): Rect {
   const echo = echoActor(f, hb);
-  const kind = f.currentMove?.ultimate;
-  const origin = echo ?? (kind === 'skyCore' ? skyCore(f) : kind === 'tensa' && f.target ? f.target : f);
+  const origin = echo ?? (hb.anchor === 'skyCore' ? skyCore(f) : hb.anchor === 'target' ? f.target : f);
+  if (!origin) throw new Error(`${f.currentMove?.displayName}: missing target for ${hb.id}`);
   const cx = origin.x + (echo?.facing ?? f.facing) * hb.offsetX;
   const cy = origin.y + hb.offsetY;
   return {
@@ -1015,6 +1015,10 @@ function updateFighterStateAndPhysics(
     if (move.vfxEvents) {
       for (const ve of move.vfxEvents) {
         if (ve.frame === f) {
+          if (ve.kind === 'dashAfterimage') {
+            spawnAfterimage(state, fighter, ve.duration);
+            continue;
+          }
           spawnVfx(
             state,
             ve.kind,
@@ -1042,10 +1046,10 @@ function updateFighterStateAndPhysics(
     if (fighter.grounded && (!move.ultimate || move.ultimate === 'technique') && !move.velocityEvents?.some((v) => v.frame === f)) {
       fighter.vx *= 0.8;
     }
-    // A close-range lunge must not body-push the defender through the
-    // partner's preselected landing point before the second hit.
-    if (move.echoRange && fighter.target && fighter.grounded && fighter.vx * fighter.facing > 0) {
-      const room = (fighter.target.x - fighter.x) * fighter.facing - BODY_DISTANCE;
+    // Stop at the original mark even if the defender has moved away.
+    const gap = move.approachGap ?? (move.echoRange && fighter.grounded ? BODY_DISTANCE : undefined);
+    if (gap !== undefined && fighter.target && fighter.vx * fighter.facing > 0) {
+      const room = (fighter.target.x - fighter.x) * fighter.facing - gap;
       fighter.vx = fighter.facing * clamp(room, 0, Math.abs(fighter.vx));
     }
 
@@ -1295,6 +1299,12 @@ function applyHitToDefender(
   return true;
 }
 
+export function activeStrike(attacker: FighterRuntime, defender: FighterRuntime, hit: HitboxSpec, showContact = false): boolean {
+  if (attacker.stateFrame < hit.startFrame || attacker.stateFrame > hit.endFrame) return false;
+  if (attacker.moveHitIds.has(hit.id)) return showContact;
+  return !hit.requiresHit || (attacker.moveConnected && defender.state === 'hurt');
+}
+
 function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void {
   const [p1, p2] = state.fighters;
   const pairs: Array<[FighterRuntime, FighterRuntime]> = [
@@ -1309,10 +1319,7 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
     const hurtRect = getFighterHurtbox(defender);
 
     for (const hb of move.hitboxes) {
-      if (attacker.stateFrame < hb.startFrame || attacker.stateFrame > hb.endFrame) continue;
-      if (attacker.moveHitIds.has(hb.id)) continue;
-      if (move.ultimate === 'spiralThrow' && hb.startFrame === THROW_IMPACT &&
-          (!attacker.moveConnected || defender.state !== 'hurt')) continue;
+      if (!activeStrike(attacker, defender, hb)) continue;
 
       const hitRect = getHitboxWorldRect(attacker, hb);
       if (defender.invulnFrames === 0 && rectsOverlap(hitRect, hurtRect)) {

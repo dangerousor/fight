@@ -96,7 +96,7 @@ export type MoveId =
 
 export type WaveFollow = 'waveRise' | 'waveSkim' | 'waveRush' | 'waveRetreat';
 export type GuideMoveId = Exclude<MoveId, 'light2' | 'light3' | 'light4' | 'light5'>;
-export type FighterTheme = 'flame' | 'star' | 'prism' | 'blade' | 'kite' | 'chime' | 'magnet';
+export type FighterTheme = 'flame' | 'star' | 'ultra' | 'blade' | 'kite' | 'water' | 'infinity';
 
 export type SfxId =
   | 'swingLight'
@@ -152,6 +152,30 @@ export type SfxId =
   | 'kiBlast'
   | 'charge'
   | 'beamFire'
+  | 'kiFocus'
+  | 'kiSurge'
+  | 'spiritBurst'
+  | 'superSaiyan'
+  | 'cosmos'
+  | 'bowDraw'
+  | 'goldArrow'
+  | 'arrowStrike'
+  | 'ultraRise'
+  | 'slashRing'
+  | 'spacium'
+  | 'ultraRay'
+  | 'specHit'
+  | 'breath'
+  | 'waterCut'
+  | 'sunCut'
+  | 'nichirinHit'
+  | 'bladeCrest'
+  | 'attract'
+  | 'repel'
+  | 'voidMerge'
+  | 'purple'
+  | 'domain'
+  | 'sixEyes'
   | 'barrageTick'
   | 'cometImpact'
   | 'burstAura'
@@ -200,6 +224,7 @@ export interface FighterPose {
   backFoot: Joint;
   hand: Joint;
   offHand: Joint;
+  gesture?: 'palm' | 'spacium' | 'bow' | 'loose' | 'point' | 'flick' | 'uncover' | 'domain';
   edge?: Joint;
   shortEdge?: Joint;
   sheathed?: boolean;
@@ -228,6 +253,9 @@ export interface EchoStrike {
 
 export interface HitboxSpec {
   id: string;
+  /** An authored area relative to this origin, rather than a limb traced from the contact pose. */
+  anchor?: 'fighter' | 'target' | 'skyCore';
+  requiresHit?: boolean;
   startFrame: number;
   endFrame: number;
   offsetX: number;
@@ -253,7 +281,8 @@ export interface HitboxSpec {
 }
 
 export type ProjectileKind = 'orb' | 'starOrb' | 'beam' | 'windBlade' | 'shockwave' | 'groundWave'
-  | 'ring' | 'shard' | 'crescent' | 'bladeWave' | 'blackGetsuga' | 'getsugaCross' | ShurikenKind | 'pulse' | 'pole'
+  | 'goldArrow' | 'ultraSlash' | 'ultraRay' | 'blue' | 'red' | 'purple'
+  | 'bladeWave' | 'blackGetsuga' | 'getsugaCross' | ShurikenKind
   | 'royalGetsuga' | 'tailedShuriken';
 
 export interface VolleyArc {
@@ -311,6 +340,12 @@ export interface ProjectileSpawnSpec {
 export type ImpactKind =
   | 'edgeSpark'
   | 'palmSpark'
+  | 'kiBurst'
+  | 'comet'
+  | 'lightBurst'
+  | 'tide'
+  | 'ember'
+  | 'infinity'
   | 'moonBurst'
   | 'windCut'
   | 'crossRift'
@@ -336,16 +371,20 @@ export type VfxKind =
   | 'explosion'
   | 'assistFlash';
 
-export interface VfxSpawnSpec {
+export type VfxSpawnSpec = {
   frame: number;
-  kind: VfxKind;
+  kind: 'dashAfterimage';
+  duration: number;
+} | {
+  frame: number;
+  kind: Exclude<VfxKind, 'dashAfterimage'>;
   offsetX: number;
   offsetY: number;
   color: string;
   secondaryColor?: string;
   duration: number;
   scale?: number;
-}
+};
 
 export interface VelocityEvent {
   frame: number;
@@ -375,6 +414,8 @@ export interface MoveDef {
   aiRange?: number;
   /** Aim at the opponent's original ground position, up to this range. */
   targetRange?: number;
+  /** Halt forward travel this far before the marked point, including while airborne. */
+  approachGap?: number;
   echoRange?: number;
   superFreezeFrames?: number;
   superTheme?: FighterTheme;

@@ -11,6 +11,20 @@ const red = '#ff1c44';
 
 function moon(c: Ink, width: number, height: number, color: string, dark: boolean) {
   const x = width / 2, y = height / 2;
+  glow(c, 0, 0, y * 1.67, color, dark ? 0.74 : 0.52);
+  for (const k of [0, 1]) {
+    const tail = -x * (1.58 + k * 0.62);
+    const h = y * (1.13 + k * 0.17);
+    c.beginPath();
+    c.moveTo(tail, -h);
+    c.bezierCurveTo(x * 1.33, -y * 0.56, x * 1.33, y * 0.56, tail, h);
+    c.quadraticCurveTo(x * (0.45 - k * 0.38), 0, tail, -h);
+    c.fillStyle = dark ? '#ff295f44' : '#ffdb5059';
+    c.fill();
+    c.strokeStyle = k ? color : white;
+    c.lineWidth = k ? 1 : 1.6;
+    c.stroke();
+  }
   for (const [scale, fill, bend] of [[1.06, color, -0.16], [1, '#fffdde', 0.04], [0.91, dark ? '#100817' : color, 0.22]] as const) {
     c.beginPath();
     c.moveTo(-x * scale, -y * scale);
@@ -50,7 +64,7 @@ export function drawGetsuga(c: Ink, p: ProjectileEntity, tick: number, still: bo
       const u = (i - 5) / 6;
       const y = u * p.height / 2;
       const x = r * (0.69 - 1.35 * u * u);
-      const len = (1 - u * u * 0.6) * (32 + (i * 17 + clock * 4) % 32) * trail * (p.knockdown ? 1.45 : 1);
+      const len = (1 - u * u * 0.6) * (42 + (i * 17 + clock * 4) % 37) * trail * (p.knockdown ? 1.62 : 1);
       const tailY = y + sweep * len * 0.19;
       c.globalAlpha = dark ? 0.85 : 0.51;
       polygon(c, dark ? '#1b0719' : color, x, y - 4, x - len, tailY, x - len * 0.24, y + 2, x, y + 4);
@@ -59,6 +73,7 @@ export function drawGetsuga(c: Ink, p: ProjectileEntity, tick: number, still: bo
     c.restore();
   }
   if (p.kind === 'getsugaCross') {
+    glow(c, 0, 0, r * 2.3, '#ff9512', 0.72);
     if (p.holding) {
       const charge = still ? 0.55 : 1 - p.hitCooldown / p.hitIntervalFrames;
       const close = 1 - charge ** 3 * 0.45;
@@ -73,6 +88,10 @@ export function drawGetsuga(c: Ink, p: ProjectileEntity, tick: number, still: bo
     for (const angle of [0, Math.PI / 2]) {
       c.save();
       c.rotate(angle);
+      for (const s of [-1, 1]) {
+        polygon(c, '#ff9d146e', 0, -r * 0.46, s * r * 1.55, -r * 0.34, s * r, 0, 0, r * 0.38);
+        polygon(c, '#fff5b7', s * r * 0.65, 0, s * r * 1.45, -r * 0.34, s * r * 0.95, -r * 0.19);
+      }
       horizontalMoon(c, r, color);
       c.restore();
     }
@@ -91,11 +110,19 @@ export function drawBladeBurst(c: Ink, v: VfxEntity, t: number, still: boolean):
   const stop = v.impact?.stop ?? 1;
   const cut = still ? 1 : 1 - (1 - Math.min(1, v.frame / stop)) ** 3;
   const scatter = still ? 0.15 : Math.max(0, v.frame - stop) / (v.duration - stop);
-  const r = (23 + stop * 3) * (0.55 + 0.45 * cut + scatter * 0.45);
+  const r = (27 + stop * 3.55) * (0.55 + 0.45 * cut + scatter * 0.45);
   const width = (cross ? 8 : 13) * (1 - t);
   const deep = dark ? '#120819' : '#dd5110';
   c.globalAlpha = Math.min(1, (1 - t) * 1.45);
   c.scale(v.facing, 1);
+  if (cross || dark) {
+    glow(c, 0, 0, r * 1.38, v.color, 0.56);
+    c.save();
+    c.rotate(-0.17);
+    arc(c, v.color, r * 1.52, r * 0.87, scatter * 4, 2.5);
+    arc(c, white, r * 1.55, r * 0.91, scatter * 4 + 3.14, 1.2);
+    c.restore();
+  }
   if (v.y + r >= GROUND_Y) {
     ellipse(c, v.color, 0, GROUND_Y - v.y, r, 3 * (1 - t));
     ellipse(c, '#fff5cc', 0, GROUND_Y - v.y, r * 0.76, 1);
@@ -161,9 +188,15 @@ function windUpBlade(c: Ink, f: FighterRuntime, track: PoseTrack, color: string,
     if (held && frame >= held[0]) {
       c.save();
       c.translate(shot.offsetX + shot.vx, shot.offsetY + shot.vy);
-      horizontalMoon(c, shot.width / 2, ink);
       const t = (frame - held[0]) / (shot.frame - held[0]);
-      glint(c, 0, 0, 4 + 8 * t);
+      glow(c, 0, 0, 18 + 23 * t, '#ff9625', 0.66);
+      for (const s of [-1, 1]) {
+        const length = shot.width * (0.6 + 0.48 * t);
+        polygon(c, '#ffba3e99', 0, -4, s * length, -6, s * length * 0.53, 2, 0, 5);
+        polygon(c, white, 0, -1, s * length, -6, 0, 1);
+      }
+      horizontalMoon(c, shot.width / 2, ink);
+      glint(c, 0, 0, 4 + 11 * t);
       if (!still) glint(c, shot.width * (t - 0.5), -2, 4);
       c.restore();
     }
@@ -175,7 +208,8 @@ function windUpBlade(c: Ink, f: FighterRuntime, track: PoseTrack, color: string,
   c.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
   c.globalAlpha = Math.min(0.95, buildup * 1.8);
-  const w = 4 + buildup * (heavy ? 11 : 4);
+  const w = 4 + buildup * (heavy ? 14 : 6);
+  glow(c, len * 0.62, 0, 2.5 * w, ink, 0.56);
   polygon(c, ink, 0, -3, len * 0.65, -w, len + w, 0, len * 0.65, w, 0, 3);
   polygon(c, dark ? '#110822' : '#fffce0', 1, -2, len * 0.6, 2 - w, len + w - 2, 0, len * 0.6, w - 2, 1, 2);
   if (dark && !still) {
@@ -248,6 +282,12 @@ function drawTensa(c: Ink, f: FighterRuntime, pose: FighterPose, still: boolean)
     } else {
       const color = '#1798ff';
       glow(c, 0, -h * 0.45, h * 0.68, color, 0.74);
+      const expansion = still ? 0.5 : ease(age / 17);
+      for (const s of [-1, 1]) {
+        const x = s * w * (1 + 1.48 * expansion);
+        polygon(c, '#68c9ff80', s * w * 0.13, -h, x, -h * 0.18, s * w, -h * 0.46, x * 1.46, 0, 0, -h * 0.64);
+        polygon(c, ice, s * w * 0.27, -h * 0.82, x * 0.98, -h * 0.21, x * 0.63, -h * 0.39);
+      }
       for (let i = -3; i <= 3; i++) {
         const dx = w * i / 3;
         const top = -h * (1 - Math.abs(i) * 0.09);
@@ -308,6 +348,20 @@ export function drawRoyalWave(c: Ink, p: ProjectileEntity, _frame: number, still
   c.translate(p.width / 2, 0);
   if (p.holding) c.globalAlpha = still ? 0.48 : 0.27 + 0.55 * p.hitCooldown / p.hitIntervalFrames;
   glow(c, -19, 0, r * 1.6, red, 0.87);
+  for (const side of [-1, 1]) {
+    c.save();
+    c.scale(1, side);
+    c.beginPath();
+    c.moveTo(-6, 0);
+    c.quadraticCurveTo(-20, r * 0.97, -length * 0.92, r * 1.12);
+    c.quadraticCurveTo(-length * 0.4, r * 0.41, -6, 0);
+    c.fillStyle = '#ed093c70';
+    c.fill();
+    c.strokeStyle = red;
+    c.lineWidth = 1.6;
+    c.stroke();
+    c.restore();
+  }
   for (let i = 0; i < 17; i++) {
     const y = (i - 8) * r * 0.084;
     const tip = -length * (0.48 + ((i * 17 + clock * 4) % 43) / 86);

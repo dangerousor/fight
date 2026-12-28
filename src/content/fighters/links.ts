@@ -5,7 +5,7 @@ type Link = 'light4' | 'light5' | 'drive' | 'cross' | 'airFollow' | 'airSpike' |
 type LinkStyle = {
   color: string;
   glow: string;
-  impact: VfxKind;
+  impact: Exclude<VfxKind, 'dashAfterimage'>;
   names: Record<Link, string>;
   reach: number;
   stride: number;

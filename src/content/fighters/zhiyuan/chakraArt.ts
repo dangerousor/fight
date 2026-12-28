@@ -1,5 +1,5 @@
 import type { FighterPose, ProjectileEntity, ShurikenKind, VfxEntity } from '../../../engine/types';
-import { disc, halo, turn } from '../../duelSupers';
+import { arc, disc, halo, turn } from '../../duelSupers';
 
 type Ink = CanvasRenderingContext2D;
 
@@ -127,16 +127,16 @@ function windRibbon(c: Ink, rx: number, ry: number, angle: number, width: number
 
 function slipstream(c: Ink, rx: number, ry: number, frame: number, color: string) {
   c.save();
+  c.globalAlpha *= 0.68;
   for (let i = 0; i < 5; i++) {
     const y = ry * (i - 2) * 0.5;
-    const length = rx * (1.6 + ((i * 7 + frame) % 13) / 9);
+    const length = rx * (2.1 + ((i * 7 + frame) % 13) / 7);
     const curl = Math.sin(frame * 0.39 + i * 2) * ry;
     c.fillStyle = i % 2 ? '#efffff' : color;
-    c.globalAlpha = 0.49;
     c.beginPath();
     c.moveTo(0, y);
     c.bezierCurveTo(-rx, y - curl, -rx, y + curl, -length, y);
-    c.quadraticCurveTo(-rx, y + 0.55 * curl, 0, y - 2);
+    c.quadraticCurveTo(-rx, y + 0.55 * curl, 0, y - 3);
     c.fill();
   }
   c.restore();
@@ -170,6 +170,15 @@ export function windBlades(c: Ink, rx: number, ry: number, frame: number, rim: s
 export function drawShuriken(c: Ink, kind: ShurikenKind, rx: number, ry: number, frame: number, flying = false) {
   const rim = kind === 'lavaShuriken' ? '#ffa334' : kind === 'beastShuriken' ? '#c693ff' : '#71e8ff';
   if (flying) slipstream(c, rx, ry, frame, rim);
+  c.save();
+  c.globalAlpha *= 0.55;
+  halo(c, rx * 1.95, rim);
+  for (let i = 0; i < 3; i++) {
+    const a = frame * 0.21 + turn * i / 3;
+    windRibbon(c, rx * 1.62, ry * 1.49, a, 0.14, rim);
+    windRibbon(c, rx * 1.67, ry * 1.52, a + 0.1, 0.056, '#ffffff');
+  }
+  c.restore();
   windBlades(c, rx, ry, frame, rim);
   spiralCore(c, kind, rx * 0.4, frame);
 }
@@ -183,8 +192,13 @@ export function drawWindField(c: Ink, shot: ProjectileEntity, frame: number, sti
   const light = lava ? '#ffeb76' : beast ? '#ffadf2' : '#e9ffff';
   c.save();
   c.globalAlpha = 0.48;
-  halo(c, r * 1.55, rim);
+  halo(c, r * 2.36, rim);
   if (beast) disc(c, 0, 0, r * (0.45 + collapse * 0.48), '#0e0624');
+  for (let i = 0; i < 4; i++) {
+    const a = i * turn / 4 - frame * 0.14;
+    windRibbon(c, r * 1.84, r * 1.56, a, 0.16, rim);
+    arc(c, light, r * 1.62, r * 1.38, a + 0.19, 1);
+  }
   c.restore();
   // Leave a clear centre between the outer wall and the low, tilted cuts.
   for (let i = 0; i < 3; i++) {
@@ -221,7 +235,15 @@ export function drawHeldChakra(c: Ink, pose: FighterPose, frame: number, still: 
     disc(c, (-5 - center[0]) * remaining, (-55 - center[1]) * remaining, 3.5, '#130b21');
   }
   if (kind === 'rasengan') {
-    if (rushing) slipstream(c, radius * 1.46, radius, clock, '#59bcff');
+    if (rushing) slipstream(c, radius * 1.55, radius * 1.24, clock, '#59bcff');
+    c.save();
+    c.globalAlpha *= 0.72;
+    for (let i = 0; i < 3; i++) {
+      const a = i * turn / 3 - clock * 0.23;
+      windRibbon(c, radius * 2.05, radius * 1.6, a, 0.19, '#38aeff');
+      windRibbon(c, radius * 2.12, radius * 1.56, a + 0.14, 0.08, '#eaffff');
+    }
+    c.restore();
     spiralCore(c, kind, radius, clock);
     for (let i = 0; i < 3; i++) {
       const a = clock * 0.33 + i * turn / 3;
@@ -248,7 +270,7 @@ export function drawVortex(c: Ink, v: VfxEntity, t: number, still: boolean) {
   const lava = v.impact?.projectile === 'lavaShuriken', beast = v.impact?.projectile === 'beastShuriken';
   const light = lava ? '#fff598' : beast ? '#ffd4ff' : '#eeffff';
   const age = still ? 0.45 : t;
-  const size = big ? (beast ? 64 : 53) : 23;
+  const size = big ? (beast ? 71 : 65) : 29;
   const r = size * (0.3 + 0.7 * (1 - (1 - age) ** 4) + age * 0.18);
   c.globalAlpha = 1 - t;
   c.scale(v.facing, 1);
