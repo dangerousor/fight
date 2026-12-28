@@ -1,5 +1,7 @@
 # 星炎乱斗 · Pixel Clash Arena
 
+[在线试玩](https://delightful-forest-02c59a400.3.azurestaticapps.net/) · [操作说明](#操作) · [逐帧看一招](#逐帧看一招)
+
 浏览器里的双人像素格斗游戏。每边选一名主战和一名援护，在云巅武道台对战。支持三档人机、本地同屏和自由练习，不需要游戏服务器。
 
 **七名主战，十四套招式。** 炎武（孙悟空）瞬移推波，星铠（星矢）连拳接回旋投，曜垒（奥特曼）交叉双臂发射光线，折锋（黑崎一护）使斩月，纸鸢（漩涡鸣人）用影分身和螺旋丸，鸣律（炭治郎）切换水火刀路，司衡（五条悟）用「苍」和「赫」控制距离。选人时能直接比较常态与觉醒外观。[看七人造型、招式和连段](docs/fighters.md)
@@ -56,6 +58,8 @@ npm run dev
 ## 开发
 
 Vite + 严格模式 TypeScript，Canvas 2D 绘制对战，原生 DOM 负责菜单。`npm test` 运行 Vitest，`npm run typecheck` 检查类型，`npm run build` 检查类型并构建到 `dist/`，`npm run preview` 预览构建产物。
+
+**自动部署**：推送到 `main` 后，[GitHub Actions](https://github.com/dangerousor/fight/actions/workflows/azure-static-web-apps-delightful-forest-02c59a400.yml) 使用 Node.js 22 依次运行 `npm ci`、`npm test` 和 `npm run build`。全部成功后才将 `dist/` 发布到 Azure Static Web Apps。其他分支和未合入的拉取请求不会触发部署。
 
 七名主战各有[自己的目录](src/content/fighters/)，造型、招式、特效和音效随项目打包。更换素材需要修改项目并重新构建。开发版战斗中按 `F2` 查看[绘制帧率、慢帧和更新耗时](docs/fighter-rework.md#如何比较渲染表现)，正式构建不含监测面板。
 
