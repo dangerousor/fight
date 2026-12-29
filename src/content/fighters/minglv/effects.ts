@@ -2,7 +2,7 @@ import type { FighterPose, Joint, MoveDef, VfxEntity } from '../../../engine/typ
 import { poseIndex } from '../../../engine/poses';
 import { between } from '../../duelArt';
 import { ease, glow, impactOrigin, turn, unit, white } from '../../duelSupers';
-import { ellipse, glint, polygon } from '../../finisherArt';
+import { bladeSamples, ellipse, glint, polygon } from '../../finisherArt';
 import { FALL_CUT } from './frames';
 
 type Ink = CanvasRenderingContext2D;
@@ -77,6 +77,15 @@ export function bladeWake(c: Ink, move: MoveDef, n: number, sun: boolean, clock:
   const track = move.track;
   if (!track) return;
   const index = poseIndex(track, n);
+  if (track[index][1].sweep) {
+    let first = index;
+    while (first > 0 && track[first][1].sweep && n - track[first][0] < 6) first--;
+    const path = bladeSamples(track, first, index, 'edge', 9).map(({ x, y }): Joint => [x, y]);
+    const heavy = move.id === 'waveRush' || move.id === 'light5';
+    c.globalAlpha *= unit(1 - (n - track[index][0]) / 5);
+    if (path.length) ribbon(c, path, sun, heavy ? 20 : 12, clock);
+    return;
+  }
   const [strike, pose, part] = track[index];
   if (part !== 'edge' || !pose.edge || !index) return;
   const age = n - strike;
@@ -307,6 +316,10 @@ export function dragon(c: Ink, move: MoveDef, frame: number, sun: boolean, clock
 export const splash = (sun: boolean) => (c: Ink, v: VfxEntity, t: number, still: boolean) => {
   impactOrigin(c, v, t, still);
   const heavy = (v.impact?.stop ?? 0) > 6;
+  if (v.impact?.strikeAngle !== undefined) {
+    const scale = heavy ? 0.83 : 0.65;
+    c.scale(scale, scale);
+  }
   const r = (heavy ? 62 : 35) * (still ? 0.55 : ease(t)) + 6;
   const colors = sun ? flame : foam;
   const count = heavy ? 14 : 8;
@@ -316,7 +329,7 @@ export const splash = (sun: boolean) => (c: Ink, v: VfxEntity, t: number, still:
     spray(c, d, 0, 0.18, sun, (heavy ? 0.9 : 0.54) * (1 - t * 0.48));
     polygon(c, colors[3], d, -0.6, d + 7 + i % 3 * 5, 0, d, 1.5);
   }
-  c.rotate(v.impact?.rising ? -0.86 : 0.72);
+  c.rotate(v.impact?.strikeAngle ?? (v.impact?.rising ? -0.86 : 0.72));
   const edge = (heavy ? 64 : 37) * (1 - t);
   polygon(c, colors[2], -edge, 0, 0, -3, edge, 0, 0, 3);
   polygon(c, white, -edge, 0, 0, -1, edge, 0, 0, 1);

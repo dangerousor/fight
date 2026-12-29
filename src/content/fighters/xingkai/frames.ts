@@ -1,6 +1,6 @@
 import { GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from '../../../engine/finishers';
 import type { PoseTrack } from '../../../engine/types';
-import { body, launchAt, recoil, type Choreography, type Staging } from '../choreography';
+import { body, launchAt, recoil, trialStances, type Choreography, type Staging } from '../choreography';
 import { step } from '../kit';
 
 export const ARROW_RELEASE = 25;
@@ -161,6 +161,51 @@ export function choreography(gold: boolean): Choreography {
           [47, finish], [51, slide], [54, returnGuard], [58, guard]],
       superDown: [[1, crouch], [3, prowl], [gold ? 4 : 5, catchPose, 'hand'], [GRAB_END + 1, lift], [17, lock],
         [24, lift], [31, lock], [38, hurl], [THROW_IMPACT, slam], [46, crouch], [49, gold ? flare : plant], [53, ready]],
+    },
+  };
+}
+
+export const flurryFrames = [4, 7, 11, 14, 19, 22, 31] as const;
+
+export function trialGauntlets(gold: boolean): Choreography {
+  const base = choreography(gold);
+  const [a, b, c, d, e, f, end] = flurryFrames;
+  const cork = body([-4, -14], [0, -29], [17, -1], [-18, -1], [-20, -19], [14, -37], 17);
+  const split = body([2, -15], [12, -28], [18, -1], [-14, -9], [30, -19], [29, -35], 23, 'wings');
+  const drive = body([9, -18], [19, -29], [22, -3], [-18, -8], [41, -38], [8, -21], 26, 'wings');
+  return {
+    ...base,
+    comboStops: gold ? [3, 3, 4, 4, 12] : [3, 4, 5, 3, 13],
+    stances: trialStances(base.stances, crouch,
+      body([-2, -16], [-14, -19], [8, -34], [17, -11], [-20, -6], [-22, -32], -9)),
+    beats: [
+      { steps: [step(1, gold ? 8 : 5.6), step(3, 0)], push: 1.6, link: 1 },
+      { steps: [step(1, 6.2), step(3, 1.5), step(5, 0)], push: 1.5, link: 1 },
+      { ...base.beats[2], steps: [step(1, 5.8), step(3, 4), step(5, 0)] },
+      base.beats[3], base.beats[4],
+    ],
+    actions: {
+      ...base.actions,
+      light1: gold ? [[1, glide], [2, loadRear], [3, straight, 'hand'], [6, slip], [10, rest]]
+        : [[1, tight], [2, wind], [3, jab, 'offHand'], [6, feint], [9, tight], [13, guard]],
+      light2: gold ? [[1, straight], [2, slip], [3, rearBody, 'offHand'], [6, slide], [11, rest]]
+        : [[1, feint], [2, slip], [3, plant], [5, check, 'frontFoot'], [9, slide], [13, guard]],
+      light3: gold ? [[1, slide], [2, chamber], [3, swing, 'hand'], [7, scoop], [12, flare]]
+        : [[1, check], [2, plant], [3, cork], [5, cut], [6, swing, 'hand'], [10, scoop], [15, guard]],
+      light4: gold ? [[1, scoop], [2, risingGuard], [4, wheel], [5, heel, 'frontFoot'], [8, glide], [13, rest]]
+        : [[1, scoop], [2, wind], [3, feint, 'offHand'], [6, tight], [11, returnGuard]],
+      light5: gold ? [[1, glide], [2, loadRear], [4, slide], [5, spring], [6, drive, 'hand'], [11, wingFist],
+        [15, risingGuard], [20, flare], [25, rest]]
+        : [[1, feint], [2, loadRear], [4, cork], [7, spring], [9, pierce, 'hand'], [12, finish], [16, slide], [22, guard]],
+      drive: gold ? [[1, slide], [2, wind], [3, rearCross, 'offHand'], [6, glide], [7, wingFist, 'hand'],
+        [11, risingGuard], [15, flare], [18, rest]]
+        : [[1, slip], [2, slide], [4, chamber], [5, gut, 'hand'], [8, wind], [9, feint, 'offHand'], [13, tight], [19, guard]],
+      specialDown: gold ? [[1, risingGuard], [2, glide], [3, rearBody, 'offHand'], [5, slip], [7, swing, 'hand'],
+        [10, open], [12, flare], [14, split], [15, drive, 'hand'], [20, wingFist], [24, glide], [27, rest]]
+        : [[1, feint], [2, wind], [a, jab, 'offHand'], [6, chamber], [b, gut, 'hand'], [9, slip],
+          [c, rearCross, 'offHand'], [13, loadRear], [d, swing, 'hand'], [16, cut], [18, wind], [e, rearBody, 'offHand'],
+          [21, tight], [f, straight, 'hand'], [25, loadRear], [27, cork], [30, spring], [end, pierce, 'hand'],
+          [35, finish], [38, plant], [42, guard]],
     },
   };
 }

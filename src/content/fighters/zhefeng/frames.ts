@@ -339,6 +339,17 @@ export function trialBlade(awake: boolean): Choreography {
     actions: {
       ...base.actions,
       ...(awake ? twinCuts : singleCuts),
+      cross: awake ? [
+        [1, shortExit], [2, stream], [3, switchHands],
+        [4, swing(sword([3, -16], [8, -30], [17, -3], [-16, -1], [10, -40], -62, 17, [[19, -20], 18]), [0, -37])],
+        [5, swing(returnCut, [17, -16]), 'edge'], [6, twinLow], [8, scissor], [12, coil], [17, open],
+      ] : [
+        [1, beltTurn], [2, reverseGrip], [3, backSwing], [4, cock],
+        [5, swing(sword([0, -18], [2, -31], [19, -6], [-17, -1], [4, -41], -89, 11), [-7, -38])],
+        [6, swing(sword([4, -17], [10, -31], [19, -1], [-15, -3], [19, -34], -29, 14), [6, -34])],
+        [7, swing(sword([6, -14], [13, -27], [22, -1], [-18, -2], [23, -23], 7, 21), [15, -16]), 'edge'],
+        [9, lowExit], [10, beltTurn], [13, reverseGrip], [17, parry], [21, guard],
+      ],
       specialNeutral: awake ? base.actions.specialNeutral : [
         [1, load], [4, cock], [7, stepIn], [9, crest], [10, chop, 'edge'], [15, sink], [22, drag], [26, guard],
       ],

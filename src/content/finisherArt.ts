@@ -114,6 +114,43 @@ export function drawUltimateIntro(c: Ink, cut: SuperCutInState, f: FighterRuntim
   c.restore();
 }
 
+// Draw a stroke from the preceding joint to the current one, never to a future contact.
+export function limbStroke(f: FighterRuntime) {
+  const move = f.currentMove;
+  if (!move?.track || !f.config.trial || (f.moveHitIds.size && !f.moveConnected)) return;
+  const i = poseIndex(move.track, f.stateFrame);
+  const [frame, pose, part] = move.track[i];
+  if (!i || (part !== 'hand' && part !== 'offHand' && part !== 'frontFoot')) return;
+  const hit = move.hitboxes.find(h => h.startFrame === frame && h.stroke && !h.echo);
+  if (!hit) return;
+  const age = f.stateFrame - frame;
+  const heavy = hit.hitstop >= 7;
+  const strength = 1 - age / (heavy ? 6 : 4);
+  if (strength <= 0) return;
+  return { start: move.track[i - 1][1][part], end: pose[part], foot: part === 'frontFoot', strength, heavy };
+}
+
+// Rotate about the moving grip and interpolate projected length as the blade turns edge-on.
+export function bladeSamples(track: PoseTrack, first: number, last: number, blade: 'edge' | 'shortEdge', divisions: number) {
+  const points = [];
+  for (let i = first + 1; i <= last; i++) {
+    const [a, b] = contactLine(track[i - 1][1], blade);
+    const [h, tip] = contactLine(track[i][1], blade);
+    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const delta = Math.atan2(tip[1] - h[1], tip[0] - h[0]) - angle;
+    const sweep = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const r = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const length = Math.hypot(tip[0] - h[0], tip[1] - h[1]);
+    for (let j = i === first + 1 ? 0 : 1; j <= divisions; j++) {
+      const t = j / divisions, theta = angle + sweep * t;
+      const radius = r + (length - r) * t;
+      const dx = Math.cos(theta) * radius, dy = Math.sin(theta) * radius;
+      points.push({ x: a[0] + (h[0] - a[0]) * t + dx, y: a[1] + (h[1] - a[1]) * t + dy, dx, dy });
+    }
+  }
+  return points;
+}
+
 export function drawTrace(c: Ink, track: PoseTrack, frame: number, color: string, still: boolean, dark = false): void {
   const index = poseIndex(track, frame);
   const [start, pose, part] = track[index];

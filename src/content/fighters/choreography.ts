@@ -90,9 +90,13 @@ function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack, sounds: 
   const endFrame = Math.min(hit.endFrame, (track[next]?.[0] ?? move.totalFrames) - 1);
   const short = (part === 'shortEdge' || part === 'weapon') && !hit.echo && move.id !== 'light5';
   const spark = part === 'chakra' ? 'spiralBurst' : blade && !hit.echo ? 'edgeSpark' : 'palmSpark';
+  // A fist can travel up even when the hit sends the opponent horizontally.
+  const previous = track[index - 1]?.[1];
+  const start = part === 'chakra' ? undefined : part === 'weapon' ? previous?.weapon?.tip : previous?.[part];
+  const swingAngle = start && Math.atan2(b[1] - start[1], b[0] - start[0]);
   return {
     ...hit, endFrame,
-    ...(trace && { stroke: { from: a, to: b, radius } }),
+    ...(trace && { stroke: { from: a, to: b, radius, swingAngle } }),
     offsetX: (a[0] + b[0]) / 2, offsetY: (a[1] + b[1]) / 2,
     width: Math.abs(b[0] - a[0]) + 2 * radius, height: Math.abs(b[1] - a[1]) + 2 * radius,
     sfx: strikeSound(hit, part, move.id === 'light5', sounds),
@@ -144,7 +148,8 @@ export function choreograph(config: FighterConfig, normal: Choreography, awake: 
     form.footwork = { ...art.footwork, dash: dash.map(weight => weight / average) };
     const chain = lightChain(config);
     for (const id of Object.keys(art.actions) as Array<keyof Choreography['actions']>) {
-      const trace = !!config.trial && (chain.some(light => id === light) || id === 'specialForward');
+      const trace = !!config.trial && (chain.some(light => id === light) || id === 'specialForward' ||
+        config.trial.signature.some(step => step === id));
       form.moves[id] = score(form.moves[id], art.actions[id], staging, art.strikeSounds, trace);
     }
     chain.forEach((id, i) => { form.moves[id].nextComboMove = chain[i + 1]; });
@@ -157,4 +162,13 @@ export function choreograph(config: FighterConfig, normal: Choreography, awake: 
 
 export function recoil(pose: FighterPose, prone = false): FighterPose {
   return { ...pose, hurt: true, prone };
+}
+
+export function trialStances(base: Stances, folded: FighterPose, falling: FighterPose): Stances {
+  const [rising, prone] = base.knockdown;
+  return {
+    ...base,
+    hurt: [base.hurt[0], recoil(folded), base.hurt[1]],
+    knockdown: [rising, recoil(falling), prone],
+  };
 }

@@ -7,8 +7,8 @@ import { SIHENG } from './siheng';
 import { XINGKAI } from './xingkai';
 import { YANWU } from './yanwu';
 import { YAOLEI } from './yaolei';
-import { createZhefeng, ZHEFENG } from './zhefeng';
-import { createZhiyuan, ZHIYUAN } from './zhiyuan';
+import { ZHEFENG } from './zhefeng';
+import { ZHIYUAN } from './zhiyuan';
 
 const fighters: FighterModule[] = [YANWU, XINGKAI, YAOLEI, ZHEFENG, ZHIYUAN, MINGLV, SIHENG];
 const byId = new Map<string, FighterModule>();
@@ -22,6 +22,7 @@ function validate({ config, art, sounds: cues }: FighterModule): void {
     if (tracked !== !!form.stances || (form.stances && Object.values(form.stances).some((seq) => !seq.length))) {
       throw new Error(`${label}：站姿表与造型不匹配`);
     }
+    if (config.trial && !form.stances?.knockdown[2]) throw new Error(`${label}：试打版需有击飞、下落、着地姿势`);
     for (const [id, move] of Object.entries(form.moves)) {
       const name = `${label} · ${move.displayName}`;
       if (id !== move.id || !Number.isInteger(move.totalFrames) || move.totalFrames <= 0) throw new Error(`${name}：招式 ID 或总帧数无效`);
@@ -75,10 +76,13 @@ for (const fighter of fighters) {
 export const FIGHTER_ROSTER = fighters.map(({ config }) => config);
 
 export function createDuelRosters() {
-  const current = [ZHEFENG.config, ZHIYUAN.config];
-  const trial = [createZhefeng(true), createZhiyuan(true)];
-  for (const config of trial) validate({ ...lookup(config.id), config });
-  return { current, trial };
+  const trial = fighters.map((fighter) => {
+    const config = fighter.createTrial();
+    if (!config.trial || config.id !== fighter.config.id) throw new Error(`${fighter.config.name}：试打名册配置不符`);
+    validate({ ...fighter, config });
+    return config;
+  });
+  return { current: FIGHTER_ROSTER, trial };
 }
 
 function lookup(id: string): FighterModule {

@@ -2,7 +2,7 @@ import { getHitboxWorldRect } from '../../../engine/combat';
 import { poseIndex } from '../../../engine/poses';
 import type { FighterRuntime, Rect } from '../../../engine/types';
 import { arc, disc, ease, glow, impactOrigin, turn, unit, white } from '../../duelSupers';
-import { drawTrace, ellipse, glint, polygon } from '../../finisherArt';
+import { drawTrace, ellipse, glint, limbStroke, polygon } from '../../finisherArt';
 import { bodyBounds, type FighterArt, type ShotPainter } from '../module';
 import { DOMAIN_CLOSE, DOMAIN_END, fingertip } from './frames';
 import { paint } from './pose';
@@ -209,6 +209,33 @@ export const art: FighterArt = {
   stageShots: ['purple'],
   shots: { blue: orb, red: orb, purple: orb, groundWave: orb },
   impacts: {
+    refraction(c, v, t, still) {
+      impactOrigin(c, v, t, still);
+      const inward = v.impact?.projectile === 'blue';
+      const heavy = (v.impact?.stop ?? 0) >= 9;
+      const spread = still ? 0.6 : ease(t);
+      const r = 5 + (heavy ? 48 : 26) * (inward ? 1 - spread : spread);
+      c.rotate(v.impact?.strikeAngle ?? (v.burstActive ? -0.38 : 0));
+      glow(c, 0, 0, 1.35 * r, v.color, 0.74);
+      if (inward) disc(c, 0, 0, 9 * (1 - t), '#080e34');
+      for (const side of [1, -1]) {
+        c.save();
+        c.scale(side, 1);
+        arc(c, v.color, r * 0.5, r, -1.25, heavy ? 4 : 2);
+        arc(c, white, r * 0.5 + 1, r, -1.25, 1);
+        for (let i = -2; i <= 2; i++) {
+          const x = r * (0.72 + (i % 2 ? 0 : 0.38)), y = r * i * 0.35;
+          const tail = inward ? x + 16 : 0.38 * x;
+          polygon(c, i % 2 ? white : v.color, x, y, tail, y * 0.65 - 1, tail, y * 0.65 + 1);
+        }
+        c.restore();
+      }
+      if (heavy) {
+        const x = r * 1.8;
+        polygon(c, white, -9, 0, 4, -2.4, x, 0, 4, 2.4);
+        ellipse(c, '#ff9bbe', r * 0.38, 0, 0.46 * r, 1.3 * r, -0.22, 1);
+      }
+    },
     infinity(c, v, t, still) {
       impactOrigin(c, v, t, still);
       const both = v.impact?.projectile === 'purple';
@@ -231,6 +258,15 @@ export const art: FighterArt = {
   action(c, f, opponent, still) {
     const m = f.currentMove;
     if (!m) return;
+    const stroke = limbStroke(f);
+    if (stroke) {
+      c.save();
+      c.translate(f.x + stroke.end[0] * f.facing, f.y + stroke.end[1]);
+      c.scale(f.facing * 0.5, 1);
+      c.globalAlpha = stroke.strength * (still ? 0.42 : 0.92);
+      lens(c, stroke.heavy ? 18 : 8, stroke.heavy ? red : blue, still ? 0 : f.stateFrame);
+      c.restore();
+    }
     if (m.id === 'superDown' && !f.moveAwakened) {
       domain(c, getHitboxWorldRect(f, m.hitboxes[0]), f, opponent, still);
       return;

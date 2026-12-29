@@ -97,6 +97,7 @@ export type MoveId =
   | 'burst';
 
 export type WaveFollow = 'waveRise' | 'waveSkim' | 'waveRush' | 'waveRetreat';
+export type SignatureStep = Exclude<MoveId, 'burst' | 'super1' | 'superUp' | 'superDown' | 'specialMotion'> | 'jump';
 export type GuideMoveId = Exclude<MoveId, 'light2' | 'light3' | 'light4' | 'light5'>;
 export type FighterTheme = 'flame' | 'star' | 'ultra' | 'blade' | 'kite' | 'water' | 'infinity';
 
@@ -147,6 +148,7 @@ export type SfxId =
   | 'kickFinish'
   | 'bodyBlow'
   | 'risingBlow'
+  | 'heelDrop'
   | 'gauntletSwing'
   | 'gauntletHit'
   | 'gauntletFinish'
@@ -188,6 +190,7 @@ export type SfxId =
   | 'sunCut'
   | 'nichirinHit'
   | 'bladeCrest'
+  | 'searCut'
   | 'attract'
   | 'repel'
   | 'voidMerge'
@@ -386,6 +389,7 @@ export type ImpactKind =
   | 'tide'
   | 'ember'
   | 'infinity'
+  | 'refraction'
   | 'moonBurst'
   | 'moonFracture'
   | 'windCut'
@@ -506,8 +510,11 @@ export interface FighterForm {
 
 export interface FighterConfig extends FighterForm {
   id: string;
-  /** Opt-in comparison kit. Both forms share the same route and use the authored finisher. */
-  trial?: { combo: readonly ['light1', 'light2', ...LightId[], 'light5'] };
+  /** A held string and a manually played route, both using real moves in either form. */
+  trial?: {
+    combo: readonly ['light1', 'light2', ...LightId[], 'light5'];
+    signature: readonly ['light1', 'light2', SignatureStep, ...SignatureStep[]];
+  };
   name: string;
   title: string;
   archetype: string;
@@ -659,6 +666,7 @@ export interface VfxEntity {
     stop: number;
     strikeAngle?: number;
     high?: boolean;
+    guardBroken?: boolean;
     projectile?: ProjectileKind;
     projectileBox?: Readonly<Rect>;
     rising: boolean;

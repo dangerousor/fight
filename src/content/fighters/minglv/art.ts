@@ -60,6 +60,12 @@ export const art: FighterArt = {
         wheel(c, current, sun, span * unit((n - start) / (peak - start)), clock, aerial, GROUND_Y - f.y);
       }
     } else {
+      if (f.config.trial) {
+        c.beginPath();
+        c.rect(-105, -108, 210, GROUND_Y - f.y + 109);
+        c.clip();
+        if (f.moveHitIds.size && !f.moveConnected) c.globalAlpha *= 0.26;
+      }
       bladeWake(c, m, n, sun, clock);
     }
     c.restore();
@@ -69,7 +75,7 @@ export const art: FighterArt = {
     if (!m?.track) return;
     const [start, pose, part] = m.track[poseIndex(m.track, f.stateFrame)];
     const age = f.stateFrame - start;
-    if (part !== 'edge' || !pose.edge || age > 5) return;
+    if ((part !== 'edge' && !pose.sweep) || !pose.edge || age > 5) return;
     const [x, y] = pose.edge;
     const a = Math.atan2(y - pose.hand[1], x - pose.hand[0]);
     c.globalAlpha = (still ? 0.55 : 1) * (1 - age * 0.16);

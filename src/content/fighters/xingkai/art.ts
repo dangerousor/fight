@@ -3,7 +3,7 @@ import { awakenedPose } from '../../../engine/forms';
 import { poseIndex } from '../../../engine/poses';
 import { GROUND_Y, type FighterRuntime, type Joint, type MoveDef } from '../../../engine/types';
 import { ease, fragments, glow, impactOrigin, turn, unit, white } from '../../duelSupers';
-import { drawTrace, ellipse, glint, polygon } from '../../finisherArt';
+import { drawTrace, ellipse, glint, limbStroke, polygon } from '../../finisherArt';
 import { bodyBounds, type FighterArt, type ShotPainter } from '../module';
 import { ARROW_RELEASE } from './frames';
 import { paint } from './pose';
@@ -277,6 +277,20 @@ export const art: FighterArt = {
   impacts: {
     comet(c, v, t, still) {
       impactOrigin(c, v, t, still);
+      if (v.impact?.strikeAngle !== undefined) {
+        c.rotate(v.impact.strikeAngle);
+        if (v.impact.stop <= 3) {
+          const radius = 6 + (still ? 8 : ease(t) * 19);
+          c.globalAlpha *= (1 - t) ** 2;
+          glint(c, 0, 0, radius, v.color);
+          glint(c, 0, 0, radius * 0.66);
+          for (let i = 0; i < 4; i++) {
+            c.rotate(turn / 4);
+            glint(c, radius, radius * 0.68, radius * 0.24, v.color);
+          }
+          return;
+        }
+      }
       const heavy = (v.impact?.stop ?? 0) > 6;
       const arrow = v.impact?.projectile === 'goldArrow';
       const r = (heavy ? 52 : 18) * (still ? 0.6 : ease(t)) + 6;
@@ -312,6 +326,31 @@ export const art: FighterArt = {
     } else {
       c.translate(f.x, f.y);
       c.scale(f.facing, 1);
+      const stroke = limbStroke(f);
+      if (f.config.trial && m.id === 'specialDown') {
+        const last = m.hitboxes[m.hitboxes.length - 1].startFrame;
+        c.save();
+        c.globalAlpha = unit((last + 5 - n) / 6) * (still ? 0.38 : 0.78);
+        c.translate(-13, -29);
+        c.scale(0.85 + unit(n / last) * 0.55, 1);
+        constellation(c, n * 10 / last);
+        c.restore();
+      }
+      if (stroke) {
+        const { start, end, heavy, strength } = stroke;
+        c.save();
+        c.globalAlpha = (still ? 0.45 : 0.92) * strength;
+        const color = f.moveAwakened ? '#ffe474' : '#70dcff';
+        const count = heavy && !still ? 5 : 1;
+        for (let i = 0; i < count; i++) {
+          const lift = (i - (count - 1) / 2) * 14;
+          const from: Joint = [start[0] - (heavy ? 41 : 18) - Math.abs(lift) * 0.45, start[1] + lift];
+          const bend = lift * 0.45 + (end[1] < -24 ? -6 : 6);
+          jet(c, from, end, bend, heavy ? 6 : 4, color);
+          glint(c, ...from, heavy ? 4.4 : 2.7, color);
+        }
+        c.restore();
+      }
       if (m.ultimate === 'meteorRush') {
         pegasus(c, n, still);
         meteors(c, m, n, still);

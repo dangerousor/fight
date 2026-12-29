@@ -1,7 +1,7 @@
 import type { FighterPalette } from '../../../engine/types';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
-import { choreography, SPACIUM_FRAME, staging } from './frames';
+import { choreography, SPACIUM_FRAME, staging, trialChops } from './frames';
 import { sounds } from './sounds';
 
 const ray = '#a4eeff';
@@ -21,10 +21,26 @@ function spacium(frame: number, width: number, height: number, hits: number, dam
   });
 }
 
-const classic = form('normal', choreography(false), {
-  name: '奥特', tip: '横手刀开路，抬膝踩踢、直拳、双掌，跨步沉肩劈落', reach: 47, stride: -0.45, power: 37,
+function breaker(shin: boolean) {
+  const last = shin ? 12 : 18;
+  return skill(shin ? '折翼压掌' : '镇地重手刀', shin ? '横飞急停，翻掌压落破防' : '沉肩撞入，举臂后重劈破防', shin ? 32 : 37, {
+    velocityEvents: [step(1, shin ? 9.2 : 4), step(shin ? 4 : 6, 1), step(last - 3, shin ? 4 : 3), step(last, 0)],
+    hitboxes: [
+      hit(shin ? 4 : 6, 40, 24, { knockbackX: 1.4, hitstun: 16, blockstun: 4,
+        hitstop: 5, impact: 'lightBurst', sfx: 'bodyBlow', sparkColor: ray }),
+      hit(last, 48, 77, { guardBreak: true, knockdown: true, hitstop: shin ? 12 : 16,
+        knockbackX: shin ? 7.3 : 4.8, knockbackY: shin ? 12 : -7.5,
+        impact: 'lightBurst', sfx: 'chopFinish', sparkColor: shin ? '#b6ffff' : '#ffe76c' }),
+    ],
+  });
+}
+
+const classic = (trial: boolean) => form('normal', trial ? trialChops(false) : choreography(false), {
+  name: '奥特', tip: trial ? '横手刀、抬膝低踢，举臂踏地劈落' : '横手刀开路，抬膝踩踢、直拳、双掌，跨步沉肩劈落', reach: 47, stride: -0.45, power: 37,
   lights: ['横手刀', '低踢', '直拳', '掌击', '奥特劈斩'], projectile: 'ultraRay', color: ray, speed: 10.2,
+  ...(trial && { impact: 'lightBurst' }),
 }, {
+  ...(trial && { downAttack: breaker(false) }),
   specialNeutral: skill('手里剑光线', '扬手甩出短促光束，出手后可派生', 26, {
     projectiles: [shot('ultraRay', ray, 9, 11, 53, { width: 25, height: 11, knockbackX: 4.6 })],
   }),
@@ -68,10 +84,12 @@ const classic = form('normal', choreography(false), {
   }),
 });
 
-const shin = form('awakened', choreography(true), {
-  name: '飞行', tip: '长臂截击，贴近转踢，最后俯身贯拳', reach: 46, stride: 0.7, power: 32,
+const shin = (trial: boolean) => form('awakened', trial ? trialChops(true) : choreography(true), {
+  name: '飞行', tip: trial ? '长拳、返手刀，横飞贯拳' : '长臂截击，贴近转踢，最后俯身贯拳', reach: 46, stride: 0.7, power: 32,
   lights: ['长拳', '返手刀', '侧踢', '压掌', '飞行冲拳'], projectile: 'ultraSlash', color: ray, speed: 12,
+  ...(trial && { impact: 'lightBurst' }),
 }, {
+  ...(trial && { downAttack: breaker(true) }),
   specialNeutral: skill('八分光轮·速投', '手掌向前平掷，出手后可再变换高度', 24, {
     projectiles: [shot('ultraSlash', wheel, 6, 12, 51, { width: 34, height: 17 })],
   }),
@@ -109,7 +127,8 @@ const shin = form('awakened', choreography(true), {
   }),
 });
 
-export const YAOLEI_CONFIG = fighter({
+const createYaolei = (trial: boolean) => fighter({
+  ...(trial && { trial: { combo: ['light1', 'light2', 'light5'], signature: ['light1', 'light2', 'downAttack'] } }),
   id: 'yaolei', name: '曜垒', title: '奥特曼', theme: 'ultra',
   archetype: '手刀 · 光轮 · 光线', description: '初代交叉双臂放出光线。爆气切换为新·奥特曼，擅长飞行突击和光轮截空。',
   maxHp: 1070, walkSpeed: 2.8, jumpVelocity: -10.4, doubleJumpVelocity: -9,
@@ -119,6 +138,7 @@ export const YAOLEI_CONFIG = fighter({
     ...paletteP1, outfitPrimary: '#b80f28', outfitShadow: '#740e28', outfitSecondary: '#aec5d4',
     boot: '#53677f', auraPrimary: '#f8f2bd', auraSecondary: '#d8faff'
   },
-}, classic, shin, '新·奥特曼', '游戏内版本切换，改用飞行冲击和多方向光轮', staging);
+}, classic(trial), shin(trial), '新·奥特曼', '游戏内版本切换，改用飞行冲击和多方向光轮', staging);
 
-export const YAOLEI = { config: YAOLEI_CONFIG, art, sounds };
+export const YAOLEI_CONFIG = createYaolei(false);
+export const YAOLEI = { config: YAOLEI_CONFIG, createTrial: () => createYaolei(true), art, sounds };

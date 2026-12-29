@@ -8,7 +8,7 @@ import type { PracticeTape } from '../engine/replay';
 import type {
   CombatEvent, ControlLayoutId, FighterConfig, FighterRuntime, FighterStateKind, InputSnapshot, MatchState,
 } from '../engine/types';
-import { moveCommands } from './moveCommands';
+import { moveCommands, signatureCommand } from './moveCommands';
 
 type Source = 'demo' | 'recent';
 interface Clip {
@@ -142,7 +142,7 @@ export class PracticeReview {
 
   constructor(
     private live: MatchState, private history: PracticeTape, private layout: ControlLayoutId,
-    private stopSound: () => void, private roster: readonly FighterConfig[],
+    private stopSound: () => void, private roster: readonly FighterConfig[], playSignature = false,
   ) {
     const ui = this.ui;
     this.boxes = live.showHitboxes;
@@ -163,7 +163,11 @@ export class PracticeReview {
     ui.later.onclick = () => this.jumpEvent(1);
     ui.boxes.onclick = () => this.toggleBoxes();
     ui.play.onclick = () => this.togglePlay();
-    this.load(this.recent ? 'recent' : 'demo');
+    if (playSignature) {
+      ui.move.value = 'signature';
+      this.load('demo');
+      this.togglePlay();
+    } else this.load(this.recent ? 'recent' : 'demo');
   }
 
   get element(): HTMLElement { return this.ui.root; }
@@ -184,6 +188,7 @@ export class PracticeReview {
       return options;
     };
     let section = group('普攻与连段');
+    if (config.trial) section.append(new Option(`招牌连段　${signatureCommand(k, config.trial)}`, 'signature'));
     for (const [id, command] of moveCommands(k, chain.length)) {
       if (id === 'light1') {
         chain.forEach((key, i) => section.append(new Option(`${k.attack} × ${i + 1}　${moves[key].displayName}`, key)));
@@ -228,10 +233,11 @@ export class PracticeReview {
     if (demo) {
       const config = getFighterById(ui.fighter.value, this.roster);
       const awake = ui.form.value === 'awake';
-      const move = Object.values(fighterForm(config, awake).moves).find((m) => m.id === ui.move.value);
-      if (!move) throw new Error(`${config.name}：未找到招式 ${ui.move.value}`);
+      const id = ui.move.value === 'signature' ? 'signature'
+        : Object.values(fighterForm(config, awake).moves).find((m) => m.id === ui.move.value)?.id;
+      if (!id) throw new Error(`${config.name}：未找到招式 ${ui.move.value}`);
       try {
-        ({ tape, cue } = demonstrate(this.live, config, awake, move.id));
+        ({ tape, cue } = demonstrate(this.live, config, awake, id));
       } catch (error) {
         if (!(error instanceof DemonstrationError)) throw error;
         ui.status.textContent = error.message;

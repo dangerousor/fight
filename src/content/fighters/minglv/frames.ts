@@ -1,5 +1,5 @@
 import type { FighterPose, Joint } from '../../../engine/types';
-import { body, handLaunch, recoil, type Choreography, type Staging } from '../choreography';
+import { body, handLaunch, recoil, trialStances, type Choreography, type Staging } from '../choreography';
 import { step } from '../kit';
 
 export const FALL_CUT = 32;
@@ -164,6 +164,49 @@ export function choreography(sun: boolean): Choreography {
           [third, sweep, 'edge'], [38, sink], [39, pivot], [40, guard], [fourth, reverse, 'edge'],
           [45, gather], [47, turn], [49, swing], [50, crest], [51, circle], [last, cleave, 'edge'],
           [57, follow], [61, sink], [66, draw], [71, ready]],
+    },
+  };
+}
+
+export function trialCurrent(sun: boolean): Choreography {
+  const base = choreography(sun);
+  const trail = (pose: FighterPose): FighterPose => ({ ...pose, sweep: 'edge' });
+  const bank = blade([-3, -17], [-8, -29], [13, -5], [-14, -1], [-12, -41], -121, -7);
+  const part = blade([2, -16], [9, -29], [17, -1], [-16, -2], [16, -41], -32, 15);
+  const curlUp = blade([6, -15], [13, -28], [21, -1], [-16, -4], [23, -20], -16, 16);
+  const crestUp = blade([0, -20], [3, -35], [15, -8], [-14, -1], [12, -41], -68, 11);
+  const scoop = blade([5, -10], [16, -18], [22, -1], [-17, -2], [15, -8], 8, 18);
+  return {
+    ...base,
+    comboStops: sun ? [4, 4, 6, 3, 15] : [4, 5, 6, 3, 13],
+    stances: trialStances(base.stances, curl,
+      blade([-1, -14], [-13, -24], [12, -26], [15, -9], [-4, -16], -65, -13)),
+    beats: [
+      { steps: [step(1, sun ? 9 : 5.2), step(4, 1)], push: 1.7, link: 1 },
+      { steps: [step(1, 6.5), step(4, 4.4), step(6, 0.3)], push: 2.1 },
+      { steps: [step(1, 4.5), step(4, 6), step(6, 0.6)], push: 2.4 }, base.beats[3],
+      { steps: [step(2, 3.2), step(5, 6.4), step(8, 1.6)], push: sun ? 10 : 7, lift: sun ? -5.5 : -8 },
+    ],
+    actions: {
+      ...base.actions,
+      light1: sun ? [[1, bank], [2, trail(part)], [3, trail(cut), 'edge'], [5, trail(cleave)], [7, sink], [12, ember]]
+        : [[1, guard], [2, trail(crestUp)], [4, trail(circle)], [5, trail(ripple), 'edge'], [7, trail(cut)], [9, pass], [14, ready]],
+      light2: sun ? [[1, sink], [2, trail(scoop)], [4, trail(curlUp), 'edge'], [6, trail(flareUp)], [8, swing], [13, ember]]
+        : [[1, pass], [2, drift], [3, brace], [4, trail(curl)], [5, trail(sweep), 'edge'], [7, trail(scoop)], [11, sink], [16, draw]],
+      light3: sun ? [[1, crestUp], [2, turn], [4, trail(part)], [5, trail(flare), 'edge'], [7, trail(follow)], [11, pivot], [17, ember]]
+        : [[1, scoop], [3, trail(sink)], [4, trail(curlUp)], [6, trail(rise), 'edge'], [8, trail(crestUp)], [12, returnStep], [17, guard]],
+      light5: sun ? [[1, follow], [2, pivot], [4, bank], [5, trail(crest)], [6, trail(circle)], [7, trail(cut), 'edge'],
+        [9, trail(cleave)], [11, trail(follow)], [14, sink], [18, breakStep], [25, ember]]
+        : [[1, crestUp], [3, turn], [5, bank], [7, trail(crest)], [8, trail(part)], [9, trail(cleave), 'edge'],
+          [11, trail(follow)], [15, sink], [21, curl], [27, ready]],
+      specialNeutral: sun ? [[1, turn], [2, trail(crest)], [3, trail(part)], [4, trail(flare), 'edge'],
+        [6, trail(follow)], [7, curl], [8, trail(scoop)], [10, trail(sunWheel), 'edge'], [12, trail(crestUp)], [16, pivot], [22, ember]]
+        : [[1, sink], [2, gather], [4, slide], [5, trail(drift)], [7, trail(sweep), 'edge'], [9, trail(scoop)],
+          [11, curl], [12, trail(sink)], [13, trail(curlUp)], [14, trail(rise), 'edge'], [16, trail(crestUp)], [20, guard], [24, ready]],
+      waveRush: sun ? [[1, crestUp], [2, pivot], [3, bank], [4, trail(crest)], [5, trail(part)], [6, trail(cut), 'edge'],
+        [8, trail(fallThrough)], [10, trail(follow)], [13, sink], [17, breakStep], [23, ember]]
+        : [[1, crestUp], [3, turn], [4, slide], [5, brace], [6, trail(scoop)], [7, trail(curlUp)],
+          [8, trail(rise), 'edge'], [10, trail(crestUp)], [13, lift], [18, returnStep], [24, ready]],
     },
   };
 }

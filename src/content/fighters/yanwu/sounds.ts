@@ -1,6 +1,12 @@
 import { cue, type SoundBank } from '../../../engine/sound';
 
 export const sounds: SoundBank = {
+  heelDrop: cue('落踵断空', (audio, t) => {
+    audio.playFilteredNoise(t, 0.044, 7100, 1250, 'bandpass', 0.89, 0.001);
+    audio.playTone(t, 0.072, 'triangle', 650, 120, 0.42, 0.001);
+    audio.playTone(t + 0.012, 0.19, 'sine', 194, 39, 0.93, 0.002);
+    audio.playFilteredNoise(t + 0.032, 0.15, 2300, 190, 'lowpass', 0.82, 0.005);
+  }),
   risingBlow: cue('冲天拳收尾', (audio, t) => {
     audio.playTone(t, 0.19, 'triangle', 270, 46, 0.94, 0.001);
     audio.playFilteredNoise(t, 0.08, 3500, 430, 'lowpass', 0.92, 0.002);

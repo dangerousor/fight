@@ -1,5 +1,14 @@
-import type { controlKeys } from '../engine/input';
-import type { GuideMoveId } from '../engine/types';
+import { moveInput, type controlKeys } from '../engine/input';
+import type { FighterConfig, GuideMoveId } from '../engine/types';
+
+export function signatureCommand(k: ReturnType<typeof controlKeys>, trial: NonNullable<FighterConfig['trial']>): string {
+  return trial.signature.map((id) => {
+    const input = moveInput(id, 'right');
+    const direction = input.up ? k.up : input.down ? k.down : input.left ? '后' : input.right ? '前' : '';
+    const key = input.jump ? k.jump : input.special ? k.special : k.attack;
+    return direction ? `${direction}+${key}` : key;
+  }).join(' › ');
+}
 
 export function moveCommands(k: ReturnType<typeof controlKeys>, count: number): [GuideMoveId, string][] {
   return [

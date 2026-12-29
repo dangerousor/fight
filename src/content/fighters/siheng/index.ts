@@ -1,7 +1,7 @@
 import type { FighterPalette, HitboxSpec } from '../../../engine/types';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
-import { choreography, DOMAIN_CLOSE, DOMAIN_END, PURPLE_CAST, QUICK_CAST, staging } from './frames';
+import { choreography, DOMAIN_CLOSE, DOMAIN_END, PURPLE_CAST, QUICK_CAST, staging, trialPressure } from './frames';
 import { sounds } from './sounds';
 
 const blue = '#47ccff', red = '#ff315a', violet = '#b865ff';
@@ -32,7 +32,7 @@ function hollow(quick: boolean) {
   });
 }
 
-function routes(awake: boolean) {
+function routes(awake: boolean, trial: boolean) {
   return {
     waveRise: skill(awake ? '苍·提起' : '苍·上引', '斜上引力将对手拉离地面', 24, {
       projectiles: [shot('blue', blue, 4, 8, 46, { vy: -3, knockbackX: -4, knockbackY: -8 })],
@@ -44,18 +44,30 @@ function routes(awake: boolean) {
       velocityEvents: [step(1, 14), step(5, 13), step(9, 11), step(14, 1)],
       launcherCancelFrame: 6, cancelEnd: 21, hitboxes: [hit(5, 48, 51, { endFrame: 14, knockbackX: 1.5, impact: 'infinity' })],
     }),
-    waveRetreat: skill(awake ? '赫·双重反击' : '赫·抽身', '后撤时向高低两路弹开对手', 29, {
+    waveRetreat: trial ? skill(awake ? '折光·逆飞' : '引斥·弹指', awake ? '退开半步，先截住再斜向弹飞' : '抽身收指，压缩斥力一次弹开', 29, {
+      velocityEvents: [step(1, awake ? -5.5 : -8), step(5, -1.5)],
+      projectiles: [
+        ...(awake ? [shot('red', red, 4, 10, 16, { knockbackX: 1.3, knockbackY: -2.5, hitstop: 4,
+          impactSfx: 'palmHit', impact: 'refraction' })] : []),
+        shot('red', red, 9, awake ? 15 : 12, awake ? 45 : 60, {
+          width: 27, height: 23, vy: awake ? -1.4 : 0, knockbackX: awake ? 8 : 12, knockbackY: awake ? -8 : -4.8,
+          hitstop: awake ? 10 : 13, knockdown: true, impactSfx: 'pressFinish', impact: 'refraction',
+        }),
+      ],
+    }) : skill(awake ? '赫·双重反击' : '赫·抽身', '后撤时向高低两路弹开对手', 29, {
       velocityEvents: [step(1, -8)], projectiles: [shot('red', red, 4, 9, 22), shot('red', red, 10, 11, 24, { knockbackX: 8 })],
     }),
   };
 }
 
-const blindfold = form('normal', choreography(false), {
-  name: '无下限', tip: '直身短掌试距，扫腿后闪进出拳，收腿停一拍再推远', reach: 46, stride: 0, power: 31,
-  lights: ['拨手', '扫踢', '直拳', '侧踢', '推掌'], color: blue, routes: routes(false),
+const blindfold = (trial: boolean) => form('normal', trial ? trialPressure(false) : choreography(false), {
+  name: '无下限', tip: trial ? '短掌试距、扫腿，收指停一拍再推远' : '直身短掌试距，扫腿后闪进出拳，收腿停一拍再推远', reach: 46, stride: 0, power: 31,
+  lights: ['拨手', '扫踢', '直拳', '侧踢', '推掌'], color: blue, routes: routes(false, trial),
+  ...(trial && { impact: 'refraction' }),
 }, {
   specialNeutral: skill('术式顺转「苍」', '收拢手指，蓝色引力核命中后拉近对手', 26, {
-    projectiles: [shot('blue', blue, 8, 7.8, 43, { width: 25, height: 25, knockbackX: -10 })],
+    projectiles: [shot('blue', blue, trial ? 7 : 8, 7.8, 43, { width: 25, height: 25, knockbackX: -10,
+      ...(trial && { hitstop: 7, impact: 'refraction', impactSfx: 'palmHit' }) })],
   }),
   specialForward: skill('苍·引身拳', '贴近出拳，将对手带回，可接挑空', 27, {
     velocityEvents: [step(3, 9)], launcherCancelFrame: 8, cancelEnd: 20,
@@ -96,12 +108,16 @@ const blindfold = form('normal', choreography(false), {
   }),
 });
 
-const sixEyes = form('awakened', choreography(true), {
-  name: '六眼', tip: '瞬步压近，掌拳交替，侧踢击飞', reach: 46, stride: 0.6, power: 29,
-  lights: ['截步', '寸拳', '横掌', '穿身拳', '回旋踢'], color: violet, routes: routes(true),
+const sixEyes = (trial: boolean) => form('awakened', trial ? trialPressure(true) : choreography(true), {
+  name: '六眼', tip: trial ? '截掌、寸拳，拧腰回旋踢飞' : '瞬步压近，掌拳交替，侧踢击飞', reach: 46, stride: 0.6, power: 29,
+  lights: ['截步', '寸拳', '横掌', '穿身拳', '回旋踢'], color: violet, routes: routes(true, trial),
+  ...(trial && { impact: 'refraction' }),
 }, {
   specialNeutral: skill('苍·双引', '前后两道引力先后拉近，接方向技能', 27, {
-    projectiles: [shot('blue', blue, 5, 8, 21, { knockbackX: -5 }), shot('blue', blue, 11, 10, 29, { knockbackX: -7 })],
+    projectiles: trial ? [
+      shot('blue', blue, 4, 9, 21, { knockbackX: -5, hitstop: 3, impact: 'refraction', impactSfx: 'palmHit' }),
+      shot('blue', blue, 9, 11, 26, { knockbackX: -7, knockbackY: -3, hitstop: 5, impact: 'refraction', impactSfx: 'bodyBlow' }),
+    ] : [shot('blue', blue, 5, 8, 21, { knockbackX: -5 }), shot('blue', blue, 11, 10, 29, { knockbackX: -7 })],
   }),
   specialForward: skill('苍·瞬身', '吸近后移至背面续掌，可接挑空', 27, {
     crossOnHitFrame: 9, launcherCancelFrame: 12, cancelEnd: 20,
@@ -138,13 +154,16 @@ const sixEyes = form('awakened', choreography(true), {
   }),
 });
 
-export const SIHENG_CONFIG = fighter({
+const createSiheng = (trial: boolean) => fighter({
+  ...(trial && { trial: { combo: ['light1', 'light2', 'light5'],
+    signature: ['light1', 'light2', 'specialNeutral', 'waveRetreat'] } }),
   id: 'siheng', name: '司衡', title: '五条悟', theme: 'infinity',
   archetype: '无下限术式 · 控距', description: '苍拉近，赫弹开，红蓝汇合释放茈。摘下眼罩后可在术式间瞬移追击。',
   maxHp: 965, walkSpeed: 3.1, jumpVelocity: -10.7, doubleJumpVelocity: -9.6,
   dashSpeed: 9.4, dashFrames: 10, hurtboxWidth: 25, hurtboxHeight: 48,
   paletteP1, paletteP2: { ...paletteP1, outfitPrimary: '#546797', outfitShadow: '#253364', outfitSecondary: '#8196cb', accent: '#cdf1ff' },
   burstPalette: { ...paletteP1, outfitPrimary: '#1d2542', outfitSecondary: '#374477', auraPrimary: blue, auraSecondary: '#ceffff' },
-}, blindfold, sixEyes, '六眼·摘下眼罩', '短距换位，缩短虚式的合成过程', staging);
+}, blindfold(trial), sixEyes(trial), '六眼·摘下眼罩', '短距换位，缩短虚式的合成过程', staging);
 
-export const SIHENG = { config: SIHENG_CONFIG, art, sounds };
+export const SIHENG_CONFIG = createSiheng(false);
+export const SIHENG = { config: SIHENG_CONFIG, createTrial: () => createSiheng(true), art, sounds };

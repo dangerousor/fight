@@ -275,6 +275,19 @@ export function drawVortex(c: Ink, v: VfxEntity, t: number, still: boolean) {
   c.globalAlpha = 1 - t;
   c.scale(v.facing, 1);
   if (v.kind === 'windCut') {
+    if (v.impact?.strikeAngle !== undefined) {
+      const heavy = v.impact.stop >= 7;
+      const color = v.burstActive ? '#ffc934' : '#65ebff';
+      c.rotate(v.impact.strikeAngle);
+      c.globalAlpha *= still ? 0.48 : 1;
+      for (let i = 0; i < 3; i++) {
+        const angle = i * turn / 3 + age * 3.2;
+        const span = r * (heavy ? 1.52 : 0.78);
+        windRibbon(c, span, span * 0.52, angle, 0.29, color);
+        windRibbon(c, span, span * 0.53, angle + 0.12, 0.11, light);
+      }
+      return;
+    }
     c.rotate(-0.52 + age * 0.97);
     c.translate(0, -6);
     for (let i = -1; i <= 1; i++) {

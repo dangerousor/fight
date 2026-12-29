@@ -1,6 +1,6 @@
 import {
   BURST_FRAMES, ENERGY_PER_BAR, LIGHT_CHAIN, MAX_ENERGY, type FighterAnimKey, type FighterConfig,
-  type FighterForm, type FighterPalette, type HitboxSpec, type MoveDef, type ProjectileKind,
+  type FighterForm, type FighterPalette, type HitboxSpec, type ImpactKind, type MoveDef, type ProjectileKind,
   type ProjectileSpawnSpec, type VelocityEvent, type WaveFollow,
 } from '../../engine/types';
 import { choreograph, type Choreography, type Staging } from './choreography';
@@ -36,6 +36,7 @@ export function step(frame: number, vx: number, vy?: number): VelocityEvent {
 
 type TechniqueId = 'specialNeutral' | 'specialForward' | 'specialBack' | 'specialUp' | 'specialDown'
   | 'specialMotion' | 'airSpecial' | 'super1' | 'superUp' | 'superDown';
+const branchIds = ['drive', 'cross', 'upAttack', 'downAttack', 'airAttack', 'airFollow', 'airSpike'] as const;
 
 type Technique = {
   displayName: string;
@@ -57,6 +58,7 @@ type Chain = {
   stride: number;
   power: number;
   color: string;
+  impact?: ImpactKind;
 } & ({ projectile: ProjectileKind; speed: number } | { routes: Record<WaveFollow, Technique> });
 
 // Damage and meter rewards stay independent of how each fighter moves through the string.
@@ -70,7 +72,8 @@ const normalRules = [
   } },
 ];
 
-export function form(kind: 'normal' | 'awakened', art: Choreography, chain: Chain, techniques: Record<TechniqueId, Technique>) {
+export function form(kind: 'normal' | 'awakened', art: Choreography, chain: Chain,
+  techniques: Record<TechniqueId, Technique> & Partial<Record<typeof branchIds[number], Technique>>) {
   const { name, lights, reach, stride, power, color } = chain;
   const routes = 'routes' in chain ? chain.routes : undefined;
   function branch(id: WaveFollow, animation: FighterAnimKey, move: Technique): MoveDef {
@@ -111,7 +114,7 @@ export function form(kind: 'normal' | 'awakened', art: Choreography, chain: Chai
       hitboxes: [hit(frame, reach, power + rule.bonus, {
         ...rule.hit, endFrame: frame + rule.active - 1, hitstop: art.comboStops[index],
         knockbackX: beat.push, knockbackY: 'lift' in beat ? beat.lift : 0,
-        sparkColor: color, ...(beat.sound && { sfx: beat.sound }),
+        sparkColor: color, ...(chain.impact && { impact: chain.impact }), ...(beat.sound && { sfx: beat.sound }),
       })],
     };
   }
@@ -187,6 +190,16 @@ export function form(kind: 'normal' | 'awakened', art: Choreography, chain: Chai
       superUp: techniques.superUp.tip, superDown: techniques.superDown.tip,
     },
   };
+  for (const id of branchIds) {
+    const replacement = techniques[id];
+    if (!replacement) continue;
+    const { animation, groundOnly, airOnly } = config.moves[id];
+    const { displayName, totalFrames, action, tip } = replacement;
+    config.moves[id] = {
+      id, animation, groundOnly, airOnly, displayName, totalFrames, energyCost: 0, hitboxes: [], ...action,
+    };
+    config.moveListSummary[id] = tip;
+  }
   return { config, art };
 }
 

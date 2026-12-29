@@ -1,6 +1,6 @@
 import { poseIndex } from '../../../engine/poses';
 import { arc, disc, ease, glow, impactOrigin, turn, unit, white } from '../../duelSupers';
-import { drawTrace, ellipse, glint, polygon } from '../../finisherArt';
+import { drawTrace, ellipse, glint, limbStroke, polygon } from '../../finisherArt';
 import { bodyBounds, type FighterArt, type ShotPainter } from '../module';
 import { paint } from './pose';
 
@@ -123,6 +123,27 @@ export const art: FighterArt = {
   impacts: {
     lightBurst(c, v, t, still) {
       impactOrigin(c, v, t, still);
+      if (v.impact?.strikeAngle !== undefined) {
+        const heavy = v.impact.stop >= 8;
+        const open = still ? 0.55 : ease(t);
+        const d = (heavy ? 50 : 23) * open + 5;
+        c.rotate(v.impact.strikeAngle);
+        glow(c, 0, 0, d * 1.45, '#50e4ff', 0.56);
+        for (const side of [-1, 1]) {
+          c.save();
+          c.scale(1, side);
+          polygon(c, '#185998', -d, -1, -d * 0.32, -4, d * 0.5, -2, d * 1.3, 0, -d, 1);
+          polygon(c, white, -d, 0, -d * 0.32, -2.4, d * 1.28, 0);
+          for (let i = 0; i < (heavy ? 7 : 4); i++) {
+            const x = (i - 2) * d * 0.26, y = d * (i % 2 ? 0.97 : 0.54);
+            const w = (1 - t) * (heavy ? 5 : 3);
+            polygon(c, i % 2 ? v.color : '#6aeaff', x - w, y - w, x + w * 0.3, y - 2 * w, x + w, y + w, x - w, y);
+            polygon(c, white, x - w, y - w, x + w * 0.3, y - 2 * w, x + w, y + w);
+          }
+          c.restore();
+        }
+        return;
+      }
       const cutter = v.impact?.projectile === 'ultraSlash';
       const r = 7 + (still ? 0.55 : ease(t)) * (cutter ? 47 : 28);
       if (cutter) {
@@ -150,6 +171,24 @@ export const art: FighterArt = {
   action(c, f, _target, still) {
     const move = f.currentMove, n = f.stateFrame;
     if (!move?.track) return;
+    const stroke = limbStroke(f);
+    if (stroke) {
+      const { start: [x, y], end: [u, v], heavy, strength } = stroke;
+      c.save();
+      c.translate(f.x, f.y);
+      c.scale(f.facing, 1);
+      c.globalAlpha = strength * (still ? 0.42 : 0.82);
+      const depth = heavy ? 27 : 14;
+      const light = f.moveAwakened ? '#73f5ff' : '#fff372';
+      polygon(c, '#2d75c1', x - depth, y - 6, x + 7, y - 4, u + 5, v, u - depth, v + 2);
+      polygon(c, light, x - depth, y - 6, x + 6, y - 3, u + 4, v, u - depth, v);
+      polygon(c, white, x - depth, y - 6, x + 5, y - 2, u + 4, v, u - 5, v - 4);
+      if (heavy) {
+        ellipse(c, '#92f7ff', 4, -3, 46, 5, -0.04, 1.4);
+        glint(c, u, v, 9);
+      }
+      c.restore();
+    }
     const first = move.projectiles?.[0];
     if (first?.kind === 'beam' && n < first.frame) {
       const pose = move.track[poseIndex(move.track, n)][1];

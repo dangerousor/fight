@@ -1,6 +1,6 @@
 import { createMatchState, stepMatch } from './combat';
-import { fighterForm, followFrame, lightChain } from './forms';
-import { createEmptyInput } from './input';
+import { fighterForm, followFrame, lightChain, signatureFollow } from './forms';
+import { createEmptyInput, moveInput } from './input';
 import { frameFighters } from './renderer';
 import { HISTORY_FRAMES, PracticeTape } from './replay';
 import {
@@ -9,31 +9,9 @@ import {
 
 export class DemonstrationError extends Error {}
 
-const attack = { attack: true, attackPressed: true };
-const special = { special: true, specialPressed: true };
-const jump = { jump: true, jumpPressed: true };
-const superButton = { superBtn: true, superPressed: true };
-
-function command(id: MoveId, forward: 'left' | 'right'): Partial<InputSnapshot> {
-  const back = forward === 'left' ? 'right' : 'left';
-  switch (id) {
-    case 'drive': return { ...attack, [forward]: true };
-    case 'cross': return { ...attack, [back]: true };
-    case 'upAttack': return { ...attack, up: true };
-    case 'downAttack': case 'airSpike': return { ...attack, down: true };
-    case 'waveRise': case 'specialUp': return { ...special, up: true };
-    case 'waveSkim': case 'specialDown': return { ...special, down: true };
-    case 'waveRush': case 'specialForward': case 'specialMotion': return { ...special, [forward]: true };
-    case 'waveRetreat': case 'specialBack': return { ...special, [back]: true };
-    case 'specialNeutral': case 'airSpecial': return special;
-    case 'super1': return superButton;
-    case 'superUp': return { ...superButton, up: true };
-    case 'superDown': return { ...superButton, down: true };
-    case 'burst': return { ...attack, ...jump };
-    case 'light1': case 'light2': case 'light3': case 'light4': case 'light5':
-    case 'airAttack': case 'airFollow': return attack;
-  }
-}
+const attack = moveInput('light1', 'right');
+const special = moveInput('specialNeutral', 'right');
+const jump = moveInput('jump', 'right');
 
 function spacing(move: MoveDef): number {
   if (move.targetRange) return Math.min(250, move.targetRange);
@@ -47,9 +25,10 @@ function spacing(move: MoveDef): number {
   return 120;
 }
 
-export function demonstrate(live: MatchState, config: FighterConfig, awake: boolean, id: MoveId) {
+export function demonstrate(live: MatchState, config: FighterConfig, awake: boolean, id: MoveId | 'signature') {
   if (id === 'burst' && awake) throw new DemonstrationError('觉醒中不能重复爆气，请切换到常态。');
-  const move = id === 'burst' ? config.moves.burst : fighterForm(config, awake).moves[id];
+  const opening = id === 'signature' ? 'light1' : id;
+  const move = opening === 'burst' ? config.moves.burst : fighterForm(config, awake).moves[opening];
   const state = createMatchState({
     mode: 'training', aiDifficulty: live.aiDifficulty,
     p1Config: config, p2Config: live.fighters[1].config,
@@ -57,6 +36,7 @@ export function demonstrate(live: MatchState, config: FighterConfig, awake: bool
   });
   const [actor, target] = state.fighters;
   actor.burstFrames = awake ? BURST_FRAMES : 0;
+  if (id === 'signature') actor.energy = 0;
   target.x = actor.x + spacing(move);
   const tape = new PracticeTape();
   let camera = frameFighters(state.fighters);
@@ -96,12 +76,23 @@ export function demonstrate(live: MatchState, config: FighterConfig, awake: bool
   }
 
   const cue = tape.last + 1;
-  tick(command(id, target.x >= actor.x ? 'right' : 'left'));
+  tick(moveInput(opening, target.x >= actor.x ? 'right' : 'left'));
   if (actor.currentMove !== move || actor.moveAwakened !== (awake || id === 'burst')) {
     throw failed('未能通过实际输入打出这一招。');
   }
+  if (id === 'signature') {
+    if (!config.trial) throw failed('招牌连段仅在试打版开放。');
+    for (const next of config.trial.signature.slice(1)) {
+      while (state.hitstopFrames || (actor.currentMove && signatureFollow(actor) !== next)) tick();
+      if (!actor.currentMove && actor.state !== 'jump') throw failed('前段未命中或错过接招窗口。');
+      tick(moveInput(next, target.x >= actor.x ? 'right' : 'left'));
+      if (next === 'jump' ? actor.state !== 'jump' : actor.currentMove?.id !== next) {
+        throw failed(`招牌连段未能接上${next === 'jump' ? '跳追' : fighterForm(config, awake).moves[next].displayName}。`);
+      }
+    }
+  }
   // A projectile or a held hit can resolve after the actor is free to move again.
   while (actor.currentMove || state.projectiles.length || state.hitstopFrames || state.vfx.some((v) => v.impact) ||
-      (config.trial && (!target.grounded || state.vfx.some(v => v.kind === 'groundCrack')))) tick();
+      (config.trial && (!target.grounded || !actor.grounded || state.vfx.some(v => v.kind === 'groundCrack')))) tick();
   return { tape, cue };
 }

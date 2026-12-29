@@ -1,7 +1,7 @@
 import type { FighterPalette, HitboxSpec } from '../../../engine/types';
 import { fighter, form, hit, skill, step } from '../kit';
 import { art } from './art';
-import { choreography, DRAGON_CUTS, FALL_CUT, staging } from './frames';
+import { choreography, DRAGON_CUTS, FALL_CUT, staging, trialCurrent } from './frames';
 import { sounds } from './sounds';
 
 const water = '#4acbff', fire = '#ff6828';
@@ -20,8 +20,9 @@ function flame(frame: number, damage: number, details: Partial<HitboxSpec> = {})
   return hit(frame, 55, damage, { impact: 'ember', sparkColor: fire, ...details });
 }
 
-const stream = form('normal', choreography(false), {
-  name: '水呼', tip: '压低滑步，短切顺势扫膝，返撩接平刺后转身斩落', reach: 51, stride: 0.1, power: 33,
+const stream = (trial: boolean) => form('normal', trial ? trialCurrent(false) : choreography(false), {
+  name: '水呼', tip: trial ? '贴地扫过后借势卷起，转身劈落' : '压低滑步，短切顺势扫膝，返撩接平刺后转身斩落', reach: 51, stride: 0.1, power: 33,
+  ...(trial && { impact: 'tide' }),
   lights: ['起刀', '低切', '返撩', '突刺', '斩落'], color: water,
   routes: {
     waveRise: skill('流流舞·翻浪', '逆手上挑，衔接空中追打', 24, {
@@ -30,7 +31,10 @@ const stream = form('normal', choreography(false), {
     waveSkim: skill('流流舞·平流', '压低刀锋，贴地横扫', 26, {
       velocityEvents: [step(2, 5)], hitboxes: [cut(6, 51, { knockdown: true })],
     }),
-    waveRush: skill('流流舞·逐浪', '随前一刀滑入，突刺命中后可接挑空', 27, {
+    waveRush: trial ? skill('逐浪·回潮', '滑步卷刃，借前刀余势将对手斜送上空', 28, {
+      velocityEvents: [step(1, 8), step(4, 11), step(7, 7), step(9, 1)],
+      hitboxes: [cut(8, 76, { launches: true, knockbackY: -8.5, knockbackX: 5.2, hitstop: 11, sfx: 'bladeCrest' })],
+    }) : skill('流流舞·逐浪', '随前一刀滑入，突刺命中后可接挑空', 27, {
       velocityEvents: [step(1, 14), step(5, 12), step(10, 7)], launcherCancelFrame: 6, cancelEnd: 20,
       hitboxes: [cut(5, 52, { endFrame: 13, knockbackX: 1.4 })],
     }),
@@ -83,8 +87,9 @@ const stream = form('normal', choreography(false), {
   }),
 });
 
-const kagura = form('awakened', choreography(true), {
-  name: '神乐', tip: '蹬步快切，转腰回锋，斜切上撩后反拧重劈', reach: 50, stride: 1.1, power: 31,
+const kagura = (trial: boolean) => form('awakened', trial ? trialCurrent(true) : choreography(true), {
+  name: '神乐', tip: trial ? '回锋挑起刀尖，转身斜切，反拧重劈' : '蹬步快切，转腰回锋，斜切上撩后反拧重劈', reach: 50, stride: 1.1, power: 31,
+  ...(trial && { impact: 'ember' }),
   lights: ['踏火', '回锋', '斜切', '撩刀', '断火'], color: fire,
   routes: {
     waveRise: skill('红镜·挑灯', '长弧上斩，击向空中', 23, {
@@ -93,7 +98,10 @@ const kagura = form('awakened', choreography(true), {
     waveSkim: skill('红镜·伏地', '翻腕下切，击倒近处对手', 26, {
       hitboxes: [flame(5, 48, { knockdown: true })],
     }),
-    waveRush: skill('红镜·蹬步', '借势冲刺，长斩后可挑空', 27, {
+    waveRush: trial ? skill('红镜·断焰', '反向拧腰，整道火弧压下，一刀击倒', 27, {
+      velocityEvents: [step(1, 12), step(4, 9), step(6, 2)],
+      hitboxes: [flame(6, 76, { knockdown: true, knockbackX: 9, knockbackY: -5, hitstop: 14, sfx: 'searCut' })],
+    }) : skill('红镜·蹬步', '借势冲刺，长斩后可挑空', 27, {
       velocityEvents: [step(1, 14), step(5, 13), step(10, 8)], launcherCancelFrame: 6, cancelEnd: 21,
       hitboxes: [flame(5, 52, { endFrame: 14, knockbackX: 1.7 })],
     }),
@@ -141,13 +149,16 @@ const kagura = form('awakened', choreography(true), {
   }),
 });
 
-export const MINGLV_CONFIG = fighter({
+const createMinglv = (trial: boolean) => fighter({
+  ...(trial && { trial: { combo: ['light1', 'light2', 'light3', 'light5'],
+    signature: ['light1', 'light2', 'specialNeutral', 'waveRush'] } }),
   id: 'minglv', name: '鸣律', title: '灶门炭治郎', theme: 'water',
   archetype: '水之呼吸 · 火之神神乐', description: '日轮刀顺步连斩，蓄势跃起后落刀。换用火之神神乐后沉腰回身、疾冲一闪。',
   maxHp: 990, walkSpeed: 3.35, jumpVelocity: -11.1, doubleJumpVelocity: -9.5,
   dashSpeed: 10, dashFrames: 10, hurtboxWidth: 25, hurtboxHeight: 48,
   paletteP1, paletteP2: { ...paletteP1, outfitPrimary: '#52bafa', outfitShadow: '#274c9a', accent: '#9275d3' },
   burstPalette: { ...paletteP1, hairHighlight: '#df5239', auraPrimary: fire, auraSecondary: '#fff670' },
-}, stream, kagura, '火之神神乐', '改用日轮刀的旋身斩与爆发步法', staging);
+}, stream(trial), kagura(trial), '火之神神乐', '改用日轮刀的旋身斩与爆发步法', staging);
 
-export const MINGLV = { config: MINGLV_CONFIG, art, sounds };
+export const MINGLV_CONFIG = createMinglv(false);
+export const MINGLV = { config: MINGLV_CONFIG, createTrial: () => createMinglv(true), art, sounds };

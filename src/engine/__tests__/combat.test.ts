@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDuelRosters, FIGHTER_ROSTER } from '../../content/fighters';
+import { createDuelRosters, FIGHTER_ROSTER, getFighterById } from '../../content/fighters';
 import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
 import { MINGLV_CONFIG } from '../../content/fighters/minglv';
 import { SIHENG_CONFIG } from '../../content/fighters/siheng';
@@ -67,8 +67,80 @@ function advance(
   return allEvents;
 }
 
-describe('local two-fighter comparison', () => {
-  const { current, trial } = createDuelRosters();
+describe('local signature strings', () => {
+  const { trial } = createDuelRosters();
+
+  it.each(trial)('$name can hold one complete string in either stance without spending meter or auto-branching', (config) => {
+    for (const burstFrames of [0, BURST_FRAMES]) {
+      const state = makeFightingState(config, getFighterById('zhiyuan', trial));
+      const [actor, target] = state.fighters;
+      target.x = actor.x - 34;
+      actor.energy = 0;
+      actor.burstFrames = burstFrames;
+      const moves = [];
+      for (let i = 0; i < 115; i++) {
+        const serial = actor.moveSerial;
+        advance(state, 1, { attack: true, attackPressed: i === 0 });
+        if (actor.moveSerial !== serial) moves.push(actor.currentMove?.id);
+      }
+      expect(moves).toEqual(config.trial!.combo);
+      expect(actor.comboCount).toBe(moves.length);
+      expect(actor.currentMove).toBeNull();
+      expect(actor.x).toBeGreaterThan(target.x);
+      expect(state.assists).toHaveLength(0);
+    }
+  });
+
+  it('cannot jump-cancel the body blow before the uppercut has actually launched the target', () => {
+    const state = makeFightingState(getFighterById('yanwu', trial));
+    const [actor, target] = state.fighters;
+    target.x = actor.x + 34;
+    advance(state, 1, { up: true, attackPressed: true });
+    for (let i = 0; i < 24 && actor.grounded; i++) advance(state, 1);
+    expect(target.grounded).toBe(true);
+    expect(actor.comboCount).toBe(1);
+    advance(state, 1, { jumpPressed: true });
+    expect(actor.currentMove?.id).toBe('upAttack');
+    expect(actor.comboCount).toBe(2);
+    expect(target.grounded).toBe(false);
+    advance(state, state.hitstopFrames);
+    advance(state, 1, { jumpPressed: true });
+    expect(actor.state).toBe('jump');
+  });
+
+  it('carries the kick momentum into a slightly late flip at the edge of the opener', () => {
+    const state = makeFightingState(getFighterById('zhiyuan', trial), getFighterById('zhiyuan', trial));
+    const [actor, target] = state.fighters;
+    target.x = actor.x + 69;
+    for (const [count, input] of [
+      [1, { attackPressed: true }], [2, { attackPressed: true }], [4, { specialPressed: true, right: true }],
+    ] as const) {
+      advance(state, 1, input);
+      for (let i = 0; i < 65 && (actor.comboCount < count || state.hitstopFrames); i++) advance(state, 1);
+      expect(actor.comboCount).toBe(count);
+      advance(state, 5);
+    }
+    advance(state, 12, { attackPressed: true, up: true });
+    expect(actor.currentMove?.id).toBe('upAttack');
+    expect(actor.comboCount).toBe(5);
+    expect(target.grounded).toBe(false);
+  });
+
+  it('breaks a guard with the falling hand, not the shoulder check or light trail', () => {
+    const state = makeFightingState(getFighterById('yaolei', trial));
+    const [actor, target] = state.fighters;
+    target.x = actor.x + 34;
+    const cues = advance(state, 42, { attackPressed: true, down: true }, { down: true }).map(e => e.sfx);
+    expect(cues.filter(s => s === 'block' || s === 'guardBreak' || s === 'chopFinish')).toEqual(['block', 'guardBreak', 'chopFinish']);
+    expect(actor.comboCount).toBe(1);
+    expect(target.state).toBe('knockdown');
+  });
+});
+
+describe('local blade and palm comparison', () => {
+  const rosters = createDuelRosters();
+  const current = [ZHEFENG_CONFIG, ZHIYUAN_CONFIG];
+  const trial = current.map(({ id }) => getFighterById(id, rosters.trial));
   const [blade, palm] = trial;
   const held = { attack: true, attackPressed: true };
 

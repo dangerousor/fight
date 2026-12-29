@@ -1,5 +1,5 @@
 import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE } from '../../../engine/finishers';
-import { body, handLaunch, recoil, type Choreography, type Staging } from '../choreography';
+import { body, handLaunch, recoil, trialStances, type Choreography, type Staging } from '../choreography';
 import { step } from '../kit';
 
 const guard = body([-2, -18], [1, -32], [14, -1], [-15, -1], [9, -32], [17, -26]);
@@ -134,6 +134,49 @@ export function choreography(golden: boolean): Choreography {
         [20, cast], [23, spin], [24, cast], [29, brace], [34, jump], [40, low]]
         : [[1, plant], [3, repel], [6, gather], [18, { ...gather, wind: 10 }], [24, raise], [CORE_RELEASE, push],
           [31, braceWave], [34, down], [40, low], [CORE_IMPACT, brace], [CORE_IMPACT + 7, repel], [65, plant], [74, guard]],
+    },
+  };
+}
+
+export function trialFists(golden: boolean): Choreography {
+  const base = choreography(golden);
+  const unwind = body([4, -16], [12, -27], [18, -1], [-15, -5], [-2, -24], [27, -31], 14);
+  const knee = { ...body([6, -20], [9, -33], [23, -25], [-13, -2], [-8, -30], [21, -38], 16),
+    frontKnee: [29, -34] as const };
+  const arch = body([1, -22], [-11, -31], [7, -54], [-10, -11], [-24, -24], [4, -34], 22);
+  const axe = body([4, -20], [4, -34], [35, -7], [-17, -23], [-12, -38], [13, -32], 18);
+  const scuff = body([6, -16], [12, -27], [23, -2], [-16, -19], [-5, -40], [21, -31], 19);
+  return {
+    ...base,
+    comboStops: golden ? [3, 4, 5, 2, 12] : [4, 5, 6, 4, 14],
+    stances: trialStances(base.stances, plant,
+      body([-1, -17], [-16, -22], [17, -31], [12, -10], [-23, -9], [-4, -37], -17)),
+    beats: [
+      { steps: [step(1, golden ? 8.4 : 5.5), step(golden ? 3 : 4, 0.4)], push: 1.6, link: 2 },
+      { steps: [step(1, golden ? 7 : 5), step(4, 2), step(6, 0)], push: 1.8, sound: golden ? 'bodyBlow' : 'kickHit' },
+      { ...base.beats[2], steps: [step(1, 5.5), step(4, 5.8), step(6, 0.6)] }, base.beats[3],
+      { steps: [step(1, 3.4), step(4, 7.5), step(7, 1)], push: golden ? 5.5 : 8, lift: golden ? -9.5 : -6.5,
+        sound: golden ? 'risingBlow' : 'kickFinish' },
+    ],
+    actions: {
+      ...base.actions,
+      light1: golden ? [[1, dart], [2, twist], [3, cross, 'hand'], [6, lunge], [8, skid], [12, stand]]
+        : [[1, load], [3, twist], [4, jab, 'offHand'], [7, unwind], [10, low], [14, guard]],
+      light2: golden ? [[1, lunge], [2, plant], [3, twist], [4, liver, 'hand'], [7, hook], [10, low], [14, stand]]
+        : [[1, unwind], [2, spin], [4, chamber], [6, snap, 'frontFoot'], [9, follow], [11, chamber], [16, guard]],
+      light3: golden ? [[1, hook], [2, turn], [3, coil], [5, thrust, 'frontFoot'], [9, follow], [13, skid], [18, stand]]
+        : [[1, follow], [3, chamber], [4, plant], [5, twist], [6, cross, 'hand'], [10, lunge], [13, skid], [19, guard]],
+      light5: golden ? [[1, follow], [3, plant], [4, twist], [5, scoop], [7, upper, 'hand'], [10, climb], [15, spring], [22, stand]]
+        : [[1, lunge], [2, twist], [4, turn], [6, coil], [8, high], [10, roundhouse, 'frontFoot'],
+          [13, kick], [15, follow], [19, turn], [23, plant], [28, guard]],
+      upAttack: golden ? [[1, low], [2, dart], [3, liver, 'hand'], [5, plant], [6, chamber], [7, knee, 'frontFoot'],
+        [10, high], [14, coil], [18, spin], [22, jump]]
+        : [[1, chamber], [2, plant], [3, load], [4, liver, 'hand'], [7, low], [8, twist], [9, scoop],
+          [10, upper, 'hand'], [13, climb], [17, spring], [23, jump]],
+      airAttack: golden ? [[1, spin], [2, dart], [3, fly, 'hand'], [7, turn], [10, coil], [16, jump]]
+        : [[1, jump], [2, turn], [3, chamber], [4, dive, 'frontFoot'], [8, thrust], [12, spin], [16, jump]],
+      airSpike: golden ? [[1, fly], [2, turn], [3, coil], [4, dive, 'frontFoot'], [8, axe], [12, hammer], [18, plant]]
+        : [[1, thrust], [2, coil], [3, arch], [5, high], [6, axe, 'frontFoot'], [11, scuff], [15, dive], [19, plant]],
     },
   };
 }

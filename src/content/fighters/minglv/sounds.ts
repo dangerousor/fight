@@ -1,6 +1,12 @@
 import { cue, type SoundBank } from '../../../engine/sound';
 
 export const sounds: SoundBank = {
+  searCut: cue('断焰斩落', (audio, t) => {
+    audio.playTone(t, 0.105, 'triangle', 2110, 510, 0.27, 0.001);
+    audio.playFilteredNoise(t, 0.065, 6900, 760, 'bandpass', 0.91, 0.001);
+    audio.playTone(t + 0.009, 0.29, 'sine', 206, 34, 0.88, 0.002);
+    audio.playFilteredNoise(t + 0.028, 0.33, 1780, 120, 'lowpass', 0.79);
+  }),
   breath: cue('全集中呼吸', (audio, t) => {
     audio.playFilteredNoise(t, 0.49, 620, 3300, 'bandpass', 0.67, 0.16);
     audio.playTone(t + 0.05, 0.36, 'sine', 165, 260, 0.24);

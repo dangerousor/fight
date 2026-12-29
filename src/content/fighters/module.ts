@@ -41,7 +41,7 @@ export interface FighterArt {
   portrait?(f: FighterRuntime): Portrait;
   bounds?(f: FighterRuntime): { left: number; right: number; top: number };
   aura(c: Ink, f: FighterRuntime, clock: number, still: boolean): void;
-  action(c: Ink, f: FighterRuntime, opponent: FighterRuntime, still: boolean, sprites: SpriteBank): void;
+  action(c: Ink, f: FighterRuntime, opponent: FighterRuntime, still: boolean, sprites: SpriteBank, bare?: boolean): void;
   overlay?(c: Ink, f: FighterRuntime, still: boolean): void;
   shots?: Partial<Record<ProjectileKind, ShotPainter>>;
   impacts?: Partial<Record<VfxKind, (c: Ink, effect: VfxEntity, t: number, still: boolean) => void>>;
@@ -51,6 +51,7 @@ export interface FighterArt {
 
 export interface FighterModule {
   config: FighterConfig;
+  createTrial(): FighterConfig;
   art: FighterArt;
   sounds?: SoundBank;
 }

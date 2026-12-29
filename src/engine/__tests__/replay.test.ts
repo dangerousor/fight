@@ -3,7 +3,7 @@ import { PANYAN_ASSIST, XUANFENG_ASSIST } from '../../content/assists';
 import { createDuelRosters, FIGHTER_ROSTER, getFighterById } from '../../content/fighters';
 import { createMatchState, stepMatch } from '../combat';
 import { demonstrate, DemonstrationError } from '../demonstration';
-import { fighterForm } from '../forms';
+import { fighterForm, lightChain } from '../forms';
 import { createEmptyInput } from '../input';
 import { HISTORY_FRAMES, PracticeTape } from '../replay';
 import type { InputSnapshot, MatchState } from '../types';
@@ -22,8 +22,10 @@ function serialize(state: MatchState) {
 }
 
 describe('practice recordings', () => {
+  const { trial } = createDuelRosters();
+  const blade = getFighterById('zhefeng', trial), palm = getFighterById('zhiyuan', trial);
+
   it('replays the crossing cut after awakening expires mid-swing without creating a second impact', () => {
-    const { trial: [blade, palm] } = createDuelRosters();
     const state = practice(blade, palm);
     const [actor, target] = state.fighters;
     target.x = actor.x + 34;
@@ -46,7 +48,6 @@ describe('practice recordings', () => {
   });
 
   it('keeps the trial kit and held attack when rewinding across the finisher and replaying a different clip', () => {
-    const { trial: [blade, palm] } = createDuelRosters();
     const state = practice(palm, blade);
     state.fighters[1].x = state.fighters[0].x + 34;
     const tape = new PracticeTape();
@@ -177,10 +178,44 @@ describe('practice recordings', () => {
 });
 
 describe('on-demand playback', () => {
-  it.each(FIGHTER_ROSTER)('starts every $name move in the selected form through combat input', (config) => {
+  const { trial } = createDuelRosters();
+
+  it.each([
+    ['yanwu', 6, 6], ['xingkai', 11, 7], ['yaolei', 4, 4], ['zhefeng', 4, 4],
+    ['zhiyuan', 5, 5], ['minglv', 5, 5], ['siheng', 4, 6],
+  ] as const)('plays the entire %s signature as one connected string and rewinds the finish', (id, normal, awakened) => {
+    const config = getFighterById(id, trial);
+    const live = practice(config, getFighterById('zhiyuan', trial));
+    const before = serialize(live);
+    for (const awake of [false, true]) {
+      const { tape, cue } = demonstrate(live, config, awake, 'signature');
+      const contacts: number[] = [];
+      const moves = [];
+      for (let i = cue; i <= tape.last; i++) {
+        const { attackStarted, events, inputs } = tape.at(i);
+        if (attackStarted) moves.push(tape.restore(i).fighters[0].currentMove?.id);
+        if (inputs[0].jumpPressed) moves.push('jump');
+        for (const event of events) if (event.type === 'contact') contacts.push(i);
+      }
+      expect(moves).toEqual(config.trial!.signature);
+      expect(contacts).toHaveLength(awake ? awakened : normal);
+      const last = contacts.at(-1)!;
+      const finish = tape.restore(last);
+      expect(finish.fighters[0].comboCount).toBe(contacts.length);
+      expect(finish.fighters[0].comboDamage).toBeGreaterThan(tape.restore(contacts[1]).fighters[0].comboDamage);
+      expect(finish.vfx.some(v => v.impact && v.frame === 1)).toBe(true);
+      const replay = tape.restore(last - 1);
+      stepMatch(replay, tape.at(last).inputs);
+      expect(serialize(replay)).toEqual(serialize(finish));
+    }
+    expect(serialize(live)).toBe(before);
+  });
+
+  it.each([...FIGHTER_ROSTER, ...trial])('starts every $name move in the selected form through combat input', (config) => {
     const live = practice();
     for (const awake of [false, true]) {
       for (const move of Object.values(fighterForm(config, awake).moves)) {
+        if (move.id.startsWith('light') && !lightChain(config).some(light => light === move.id)) continue;
         const { tape, cue } = demonstrate(live, config, awake, move.id);
         const f = tape.restore(cue).fighters[0];
         expect(f.currentMove).toBe(move);

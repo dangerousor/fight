@@ -1,5 +1,5 @@
 import type { FighterPose, Joint } from '../../../engine/types';
-import { body, launchAt, recoil, type Choreography, type Staging } from '../choreography';
+import { body, launchAt, recoil, trialStances, type Choreography, type Staging } from '../choreography';
 import { step } from '../kit';
 
 export const DOMAIN_CLOSE = 32, DOMAIN_END = 57;
@@ -134,6 +134,42 @@ export function choreography(awake: boolean): Choreography {
   };
 }
 
+export function trialPressure(awake: boolean): Choreography {
+  const base = choreography(awake);
+  const pinch = body([-5, -19], [-9, -33], [16, -1], [-13, -1], [3, -36], [-3, -21], -11, 'point');
+  const flickUp = body([1, -22], [4, -36], [16, -1], [-15, -1], [24, -40], [-7, -22], 10, 'flick');
+  const slip = body([-4, -15], [-14, -28], [20, -1], [-9, -4], [11, -26], [-20, -20], 18, 'point');
+  const slideIn = body([1, -16], [8, -27], [15, -1], [-16, -6], [-8, -26], [11, -31], 17);
+  const sweepOut = body([4, -19], [-5, -32], [39, -25], [-4, -1], [-19, -15], [11, -29], 19);
+  return {
+    ...base,
+    comboStops: awake ? [3, 4, 2, 4, 12] : [4, 5, 4, 3, 14],
+    stances: trialStances(base.stances, shift,
+      body([-1, -15], [-16, -19], [14, -31], [14, -12], [-20, -7], [-15, -35], -10)),
+    beats: [
+      { steps: [step(1, awake ? 8 : 4.8), step(3, 1.5)], push: 1.4, link: 1 },
+      { steps: [step(1, 5.5), step(4, 1)], push: awake ? 1.6 : 2.4, sound: awake ? 'bodyBlow' : 'kickHit' },
+      base.beats[2], base.beats[3],
+      { steps: [step(1, 4), step(4, 6.5), step(7, 0)], push: awake ? 8.7 : 11.4, lift: awake ? -8 : -5.4,
+        sound: awake ? 'kickFinish' : 'pressFinish' },
+    ],
+    actions: {
+      ...base.actions,
+      light1: awake ? [[1, shift], [2, check], [3, palm, 'offHand'], [6, lean], [10, open]]
+        : [[1, pocket], [2, drawIn], [4, touch, 'hand'], [7, cast], [9, pinch], [13, pocket]],
+      light2: awake ? [[1, palm], [2, slideIn], [3, shift], [4, piston, 'hand'], [8, punch], [12, open]]
+        : [[1, cast], [3, pass], [4, tuck], [6, brush, 'frontFoot'], [10, tuck], [14, settle], [18, pocket]],
+      light5: awake ? [[1, punch], [2, check], [3, spin], [5, tuck], [6, wheel, 'frontFoot'],
+        [9, sweepOut], [12, spin], [16, check], [22, open]]
+        : [[1, tuck], [3, settle], [4, pinch], [7, touch], [8, send, 'hand'], [13, release], [18, drawIn], [24, pocket]],
+      specialNeutral: awake ? [[1, guard], [2, drawIn], [4, cast], [6, pinch], [8, focus], [9, lift], [12, drawIn], [18, open]]
+        : [[1, tuck], [3, pass], [5, lift], [7, cast], [9, pinch], [14, fold], [20, pocket]],
+      waveRetreat: awake ? [[1, pinch], [2, shift], [4, snap], [7, slip], [9, flickUp], [12, recoilHand], [17, coast], [23, open]]
+        : [[1, pinch], [3, slip], [6, focus], [8, drawIn], [9, release], [13, recoilHand], [19, settle], [26, pocket]],
+    },
+  };
+}
+
 export const staging: Staging = {
   burst: [[1, pocket], [3, drawIn], [4, uncover], [9, { ...uncover, hand: [2, -48] }], [13, spread], [20, cast], [24, settle], [29, open]],
   burstSound: 'sixEyes',
@@ -142,7 +178,7 @@ export const staging: Staging = {
     const outward = shot.kind === 'red';
     return {
       ...start, sfx: shot.kind === 'purple' ? 'purple' : outward ? 'repel' : 'attract',
-      impactSfx: shot.impactSfx ?? 'hitHeavy', impact: 'infinity'
+      impactSfx: shot.impactSfx ?? 'hitHeavy', impact: shot.impact ?? 'infinity'
     };
   },
 };

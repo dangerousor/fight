@@ -30,7 +30,7 @@
 
 ## 新增主战：以折锋为例
 
-1. 读[折锋入口](src/content/fighters/zhefeng/index.ts)、[模块约定](src/content/fighters/module.ts)和 [kit.ts](src/content/fighters/kit.ts)。用 `fighter` 装配属性、三套配色、`form('normal', …)`、`form('awakened', …)` 与爆气说明。用唯一 `id` 将 `{ config, art, sounds? }` 加入[主战名册](src/content/fighters/index.ts)。未知 ID 会报错。所有素材内置，替换后重新构建。
+1. 读[折锋入口](src/content/fighters/zhefeng/index.ts)、[模块约定](src/content/fighters/module.ts)和 [kit.ts](src/content/fighters/kit.ts)。用 `fighter` 装配属性、三套配色、`form('normal', …)`、`form('awakened', …)` 与爆气说明。用唯一 `id` 将 `{ config, createTrial, art, sounds? }` 加入[主战名册](src/content/fighters/index.ts)。未知 ID 会报错。所有素材内置，替换后重新构建。
 2. 每种形态都要有完整的 `FighterForm`。`form(形态, 动作表, 普攻参数, 专属技)` 装配五连、[links.ts](src/content/fighters/links.ts) 的连段分支和十项专属技，`fighter` 的最后一个参数 `staging` 负责放手与爆气。`burst` 只在常态表中，是启动动作，不是觉醒后可以重复按的招式。
 3. 命中框的 `id` 在同一招内不能重复；`hit` 默认按起始帧命名。单按技能后的方向派生用 `forms.ts` 的 `followFrame`，玩家和电脑共用。弹组默认等全部发完；没有弹体时显式给出派生帧，四个方向可用 `routes` 各自定义。`sourceMove` 区分不同次出招，`null` 表示援护，别让旧弹命中替新招解锁连段。
 4. 有新主题时扩展 `FighterTheme` 和 `src/content/stages/martialArena.ts` 的舞台用色。专属弹体和命中特效分别注册在 `art.shots` 和 `art.impacts`。`impact` 决定接触画面，`sfx`、`impactSfx` 只管声音。复杂必杀检查 `track` 或 `model.superFrames`、特写和实际命中帧。给有距离限制的必杀设置 `aiRange`。
@@ -44,7 +44,8 @@
 - [折锋动作表](src/content/fighters/zhefeng/frames.ts)和[纸鸢动作表](src/content/fighters/zhiyuan/frames.ts)按形态、招式 ID 写 `[起始帧, 姿势, 可选的发力部位]`，从第 1 帧开始，保持到下一张。坐标以脚下为原点，向右为正，向上为负。`FighterInk` 在三倍像素网格绘制，不改战场单位。画面、残影和特写都要带上当次 `MoveDef`，不能只传通用动画名。
 - [choreography.ts](src/content/fighters/choreography.ts) 在装配时校验接触帧。刀刃、手掌、脚、苦无和黑棒的端点生成实际命中框；有效期不会超过该姿势。调整落点要改姿势，不要只改 `hit` 的初始距离。起手音属于动作，命中、格挡、破防声由碰撞结果决定。
 - 五连每段只标一个发力部位，`kit.ts` 据此取判定起始帧。`beats` 按段配置追步、击退和衔接，末段另给 `lift`；`comboStops` 从第一击到第五击分别配置击停。核对[抢按与点播](docs/fighter-rework.md#普通五连的接触节奏)，别只看收招帧。
-- 折锋试打普攻的 `pose.sweep` 标记连续挥动的刀刃。只有带发力部位的姿势启动判定，紧随的同刃姿势沿用同一命中 ID；碰撞和 F1 取当帧握点到刀尖，拖尾和交剪的副刃不补伤害。
+- 七人试打入口 `/?duel=1&trial=1` 按名册顺序调用 `createTrial`，用新装配的两套形态，不写现版配置。`trial.combo` 指定按住的地面普攻，`trial.signature` 供提示、点播和电脑选键；玩家必须手动接分支。两条路线上的近战按手脚或刃线判定，击倒姿势依次为上升、下落和着地。核对[招牌实打](docs/fighter-rework.md#七人招牌连段的试打对照)。
+- 折锋和鸣律试打的 `pose.sweep` 标记连续挥动的刀刃。只有带发力部位的姿势启动判定，紧随的同刃姿势沿用同一命中 ID；碰撞和 F1 取当帧握点到刀尖，拖尾和交剪的副刃不补伤害。
 - `footwork.runTicks` 是移动每张姿势的逻辑帧数。`dash` 给 `dashFrames - 1` 个正权重，装配时按平均值归一，最后一帧仍按原规则刹停。瞬步采用起步时的形态；`plant` 是可立即操作的落脚姿势。
 - `blackMoonFrames`、`shurikenRelease` 是发射帧，不是命中帧。核对实战间隔要算上飞行和击停：击停时角色、弹体、冷却与横幅冻结，只有带 `impact` 的接触特效继续消散。用 `stepMatch` 的接触与音效事件对照回放，别按绘制次数计时。
 - 月牙十字冲由短刀先横划，长刀纵斩时才发 `getsugaCross`。鸣人的 `pose.chakra` 记录掌心球种类、中心与半径：[chakraArt.ts](src/content/fighters/zhiyuan/chakraArt.ts) 在手中绘制，螺旋丸走近战，手里剑在放手帧改由弹体绘制。不要让蓄势、残影或结印时的辅助分身造成额外命中。

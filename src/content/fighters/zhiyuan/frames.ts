@@ -306,6 +306,12 @@ export function trialPalm(awake: boolean): Choreography {
       light5: awake
         ? [[1, plant], [4, windup], [6, rise], [7, pushOff, 'hand'], [12, sky], [17, lift], [23, sage]]
         : [[1, halfTurn], [4, handPlant], [8, flipKick, 'frontFoot'], [13, handPlant], [17, skid], [23, armed]],
+      upAttack: awake
+        ? [[1, braceRod], [2, rod(step, [-18, -8])], [3, rod(lean, [38, -13])],
+          [4, rod(palm([4, -16], [10, -29], [17, -9], [-12, -5], [22, -23], [-6, -33], 20), [48, -43]), 'weapon'],
+          [8, rod(sky, [14, -65])], [11, rod(lift, [-15, -53])], [17, sail], [21, sageLow]]
+        : [[1, skid], [2, plant], [3, handPlant], [4, { ...handPlant, frontFoot: [27, -16], backFoot: [3, -22] }],
+          [6, flipKick, 'frontFoot'], [10, kick], [13, halfTurn], [17, scissor], [21, sail]],
       specialForward: [
         [1, rasengan(gather, 3)], [3, rasengan(windup, 6)], [awake ? 5 : 6, rasengan(lean, 8)],
         [awake ? 6 : 8, drive, 'chakra'], [awake ? 9 : 11, runStep], [awake ? 12 : 14, drive], [awake ? 15 : 17, runStep],

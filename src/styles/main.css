@@ -143,6 +143,7 @@ body {
 
 .duel-bar > div {
   display: flex;
+  flex-basis: 100%;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 14px;
@@ -154,13 +155,22 @@ body {
   font-size: 15px;
 }
 
+.duel-bar [data-switch] {
+  margin-left: auto;
+}
+
+.duel-bar button[aria-pressed="true"] {
+  color: var(--accent-flame-hi);
+  border-color: var(--border-gold);
+}
+
 .duel-bar button:focus-visible {
   outline: 2px solid var(--accent-flame-hi);
   outline-offset: 2px;
 }
 
 .duel-bar:not([hidden]) + .stage-shell {
-  width: min(100% - 6px, 1114px, max(480px, (100dvh - 177px) * 16 / 9));
+  width: min(100% - 6px, 1114px, max(480px, (100dvh - 206px) * 16 / 9));
 }
 
 .stage-shell {
@@ -951,10 +961,6 @@ body {
 }
 
 @media (max-width: 820px) {
-  .duel-bar > div {
-    flex-basis: 100%;
-  }
-
   .duel-bar button {
     flex: auto;
     padding-inline: 5px;
@@ -1120,8 +1126,17 @@ body {
   .duel-bar:not([hidden]),
   .duel-bar:not([hidden]) ~ .key-guide-bar {
     grid-column: 2;
-    gap: 6px;
-    padding: 4px;
+    gap: 4px;
+    padding: 3px;
+  }
+
+  .duel-bar:not([hidden]) ~ .key-guide-bar .key-guide-side {
+    gap: 2px 4px;
+  }
+
+  .duel-bar:not([hidden]) > div {
+    font-size: 12px;
+    gap: 2px;
   }
 
   .duel-bar button {

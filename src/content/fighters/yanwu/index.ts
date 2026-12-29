@@ -2,7 +2,7 @@ import { BLINK_FRAME, CORE_IMPACT, CORE_RELEASE } from '../../../engine/finisher
 import { WORLD_WIDTH, type FighterPalette } from '../../../engine/types';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
-import { choreography, staging } from './frames';
+import { choreography, staging, trialFists } from './frames';
 import { sounds } from './sounds';
 
 const blue = '#56dcff';
@@ -23,10 +23,38 @@ function wave(frame: number, full: boolean) {
   });
 }
 
-const base = form('normal', choreography(false), {
-  name: '龟仙流', tip: '探拳接快踢，落脚冲拳、沉腰勾拳，再转髋向斜上方踢飞', reach: 42, stride: 0, power: 34,
-  lights: ['探拳', '回身踢', '冲拳', '肋下勾拳', '回旋重踢'], projectile: 'orb', color: gold, speed: 7.4,
+function pursuit(golden: boolean) {
+  const sparkColor = golden ? gold : blue;
+  const lift = golden ? 7 : 10;
+  return {
+    upAttack: skill(golden ? '折步飞膝' : '沉身升龙拳', golden ? '贴地冲入，腹击后以膝顶起' : '沉身打腹，再蹬地出升拳；挑中可跳追', 26, {
+      invulnStart: 2, invulnEnd: 5, cancelStart: lift, cancelEnd: 20,
+      velocityEvents: [step(1, golden ? 8 : 5.5), step(4, 1), step(lift - 1, 3, -8)],
+      hitboxes: [
+        hit(golden ? 3 : 4, 37, 19, { knockbackX: 1, hitstop: 4, sfx: 'bodyBlow', impact: 'kiBurst', sparkColor }),
+        hit(lift, 40, 42, { knockbackX: golden ? 4 : 3, knockbackY: -9, launches: true, hitstun: 28,
+          hitstop: golden ? 7 : 9, sfx: 'risingBlow', impact: 'kiBurst', sparkColor }),
+      ],
+    }),
+    airAttack: skill(golden ? '截空拳' : '横空摆腿', '空中截住，可接下攻', 19, {
+      cancelEnd: 15, hitboxes: [hit(golden ? 3 : 4, 40, 33, {
+        hitstop: 5, impact: 'kiBurst', sparkColor, knockbackX: 2.8, knockbackY: -2,
+      })],
+    }),
+    airSpike: skill(golden ? '金焰折坠' : '破空落踵', '抬腿蓄势，脚跟下压，命中后砸向地面', 23, {
+      velocityEvents: [step(1, 1.8, -1.2), step(golden ? 4 : 6, 3.6, 5.3)],
+      hitboxes: [hit(golden ? 4 : 6, 45, 70, { knockbackY: 14, knockbackX: golden ? 7.5 : 3, knockdown: true,
+        hitstop: 12, sfx: 'heelDrop', impact: 'kiBurst', sparkColor })],
+    }),
+  };
+}
+
+const base = (trial: boolean) => form('normal', trial ? trialFists(false) : choreography(false), {
+  name: '龟仙流', tip: trial ? '探拳、回身踢、冲拳接回旋重踢' : '探拳接快踢，落脚冲拳、沉腰勾拳，再转髋向斜上方踢飞', reach: 42, stride: 0, power: 34,
+  lights: ['探拳', '回身踢', '冲拳', '肋下勾拳', '回旋重踢'], projectile: 'orb', color: trial ? blue : gold, speed: 7.4,
+  ...(trial && { impact: 'kiBurst' }),
 }, {
+  ...(trial && pursuit(false)),
   specialNeutral: skill('气功弹', '单手快发，出手后可选方向追击', 24, {
     projectiles: [shot('orb', gold, 10, 7.4, 54, { lifeFrames: 68, hitstop: 5, knockbackX: 4.6, knockbackY: -2.2 })],
   }),
@@ -90,10 +118,12 @@ const base = form('normal', choreography(false), {
   }),
 });
 
-const saiyan = form('awakened', choreography(true), {
-  name: '超赛', tip: '低身抢攻，交替追拳，蹬地上击', reach: 46, stride: 1.1, power: 32,
+const saiyan = (trial: boolean) => form('awakened', trial ? trialFists(true) : choreography(true), {
+  name: '超赛', tip: trial ? '疾冲打腹，侧踢后蹬地冲天' : '低身抢攻，交替追拳，蹬地上击', reach: 46, stride: 1.1, power: 32,
   lights: ['截拳', '腹击', '飞身侧踢', '反手拳', '冲天拳'], projectile: 'orb', color: gold, speed: 9.2,
+  ...(trial && { impact: 'kiBurst' }),
 }, {
+  ...(trial && pursuit(true)),
   specialNeutral: skill('连续气功弹', '两手交替，后一弹更快', 25, {
     projectiles: [shot('orb', gold, 5, 6, 26), shot('orb', gold, 11, 9.5, 30)],
   }),
@@ -135,13 +165,16 @@ const saiyan = form('awakened', choreography(true), {
   }),
 });
 
-export const YANWU_CONFIG = fighter({
+const createYanwu = (trial: boolean) => fighter({
+  ...(trial && { trial: { combo: ['light1', 'light2', 'light3', 'light5'],
+    signature: ['light1', 'light2', 'upAttack', 'jump', 'airAttack', 'airSpike'] } }),
   id: 'yanwu', name: '炎武', title: '孙悟空', theme: 'flame',
   archetype: '龟仙流 · 瞬间移动', description: '气功弹掩护拳脚，蓄气后绕背推波。超赛可闪到空中追击。',
   maxHp: 1000, walkSpeed: 3.15, jumpVelocity: -10.8, doubleJumpVelocity: -9.4,
   dashSpeed: 9.6, dashFrames: 11, hurtboxWidth: 26, hurtboxHeight: 48,
   paletteP1, paletteP2: { ...paletteP1, outfitPrimary: '#ea375a', outfitShadow: '#861b45', accent: '#ff9593' },
   burstPalette: { ...paletteP1, hair: '#ffce19', hairHighlight: '#fffca7', outfitSecondary: '#284875', auraPrimary: gold },
-}, base, saiyan, '超级赛亚人', '战损金发，连续气功弹与瞬移追击', staging);
+}, base(trial), saiyan(trial), '超级赛亚人', '战损金发，连续气功弹与瞬移追击', staging);
 
-export const YANWU = { config: YANWU_CONFIG, art, sounds };
+export const YANWU_CONFIG = createYanwu(false);
+export const YANWU = { config: YANWU_CONFIG, createTrial: () => createYanwu(true), art, sounds };

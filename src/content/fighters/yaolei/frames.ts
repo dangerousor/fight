@@ -1,4 +1,4 @@
-import { body, handLaunch, recoil, type Choreography, type Staging } from '../choreography';
+import { body, handLaunch, recoil, trialStances, type Choreography, type Staging } from '../choreography';
 import { step } from '../kit';
 
 export const SPACIUM_FRAME = 24;
@@ -127,6 +127,42 @@ export function choreography(shin: boolean): Choreography {
       superDown: shin ? [[1, tall], [4, open], [7, wrestle], [9, heelPlant], [10, kneel], [14, lowRay], [23, kneel], [31, waist], [37, tall]]
         : [[1, wrestle], [5, heelPlant], [9, open], [16, high], [21, ready], [SPACIUM_FRAME, cross], [28, braceRay],
           [37, cross], [44, braceRay], [51, cross], [56, ready], [62, heelPlant], [67, wrestle]],
+    },
+  };
+}
+
+export function trialChops(shin: boolean): Choreography {
+  const base = choreography(shin);
+  const shoulder = body([6, -14], [20, -23], [21, -1], [-20, -3], [27, -21], [15, -31], 12);
+  const over = body([-3, -22], [-7, -37], [11, -8], [-12, -1], [-16, -55], [14, -34], 5, 'palm');
+  const split = body([2, -20], [6, -33], [20, -2], [-16, -1], [23, -49], [-7, -29], 8, 'palm');
+  const fold = body([1, -18], [8, -32], [-8, -12], [14, -12], [8, -48], [23, -24], 10, 'palm');
+  const breakPalm = body([6, -20], [18, -26], [-3, -7], [-13, -25], [34, -13], [5, -41], 14, 'palm');
+  return {
+    ...base,
+    comboStops: shin ? [4, 5, 4, 3, 13] : [6, 6, 6, 4, 16],
+    stances: trialStances(base.stances, heelPlant,
+      body([0, -17], [-17, -20], [10, -28], [19, -14], [-20, -7], [-2, -37], -8)),
+    beats: [
+      { steps: [step(1, shin ? 7 : 4.4), step(4, 0.8)], push: 1.7, sound: shin ? 'bodyBlow' : 'chopHit' },
+      { steps: [step(1, 5), step(4, 3.8), step(6, 0)], push: 1.8, sound: shin ? 'chopHit' : 'kickHit' },
+      base.beats[2], base.beats[3],
+      { steps: [step(1, 3), step(5, shin ? 10 : 5), step(9, 0.7)],
+        push: shin ? 11.6 : 7.4, lift: shin ? -5.4 : -7, sound: 'chopFinish', recovery: 23 },
+    ],
+    actions: {
+      ...base.actions,
+      light1: shin ? [[1, checkFlight], [2, hover], [4, extend, 'hand'], [8, flight], [12, tall]]
+        : [[1, heelPlant], [3, windup], [4, open], [5, reach, 'hand'], [8, chop], [11, slash], [15, wrestle]],
+      light2: shin ? [[1, flight], [2, open], [4, backhand, 'offHand'], [7, bank], [12, tall]]
+        : [[1, chop], [2, slash], [4, stamp], [6, boot, 'frontFoot'], [10, stamp], [15, heelPlant]],
+      light5: shin ? [[1, bank], [3, checkFlight], [4, hover], [5, rush], [7, rocket, 'hand'], [12, dive], [17, checkFlight], [23, tall]]
+        : [[1, stamp], [3, heelPlant], [5, over], [8, split], [10, reach], [11, hammer, 'hand'],
+          [15, windDown], [21, ground], [26, heelPlant], [30, wrestle]],
+      downAttack: shin ? [[1, bank], [2, checkFlight], [4, rocket, 'hand'], [7, hover], [9, fold],
+        [11, split], [12, breakPalm, 'hand'], [16, dive], [19, windDown], [23, heelPlant], [28, tall]]
+        : [[1, stamp], [2, heelPlant], [4, cock], [6, shoulder, 'hand'], [10, ready], [11, open],
+          [12, over], [16, split], [17, reach], [18, hammer, 'hand'], [22, windDown], [27, ground], [32, wrestle]],
     },
   };
 }

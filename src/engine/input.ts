@@ -1,4 +1,4 @@
-import type { CommandDirection, ControlLayoutId, Facing, FighterRuntime, InputSnapshot, PlayerSlot } from './types';
+import type { CommandDirection, ControlLayoutId, Facing, FighterRuntime, InputSnapshot, MoveId, PlayerSlot } from './types';
 
 export interface KeyBindingSet {
   left: string[];
@@ -141,6 +141,33 @@ export function createEmptyInput(): InputSnapshot {
     superPressed: false,
     assistPressed: false,
   };
+}
+
+// Demos and the computer request moves with the same buttons a player uses.
+export function moveInput(id: MoveId | 'jump', forward: 'left' | 'right'): Partial<InputSnapshot> {
+  const back = forward === 'left' ? 'right' : 'left';
+  const attack = { attack: true, attackPressed: true };
+  const special = { special: true, specialPressed: true };
+  const jump = { jump: true, jumpPressed: true };
+  const superButton = { superBtn: true, superPressed: true };
+  switch (id) {
+    case 'jump': return jump;
+    case 'drive': return { ...attack, [forward]: true };
+    case 'cross': return { ...attack, [back]: true };
+    case 'upAttack': return { ...attack, up: true };
+    case 'downAttack': case 'airSpike': return { ...attack, down: true };
+    case 'waveRise': case 'specialUp': return { ...special, up: true };
+    case 'waveSkim': case 'specialDown': return { ...special, down: true };
+    case 'waveRush': case 'specialForward': case 'specialMotion': return { ...special, [forward]: true };
+    case 'waveRetreat': case 'specialBack': return { ...special, [back]: true };
+    case 'specialNeutral': case 'airSpecial': return special;
+    case 'super1': return superButton;
+    case 'superUp': return { ...superButton, up: true };
+    case 'superDown': return { ...superButton, down: true };
+    case 'burst': return { ...attack, ...jump };
+    case 'light1': case 'light2': case 'light3': case 'light4': case 'light5':
+    case 'airAttack': case 'airFollow': return attack;
+  }
 }
 
 type ActionKey = 'attack' | 'jump' | 'dash' | 'special' | 'superBtn' | 'assist';

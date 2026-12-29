@@ -1,7 +1,7 @@
 import { contactLine, poseIndex } from '../../../engine/poses';
 import { GROUND_Y, type FighterRuntime, type PoseTrack, type VfxEntity } from '../../../engine/types';
 import { ease, glow, ice, impactOrigin, unit, white } from '../../duelSupers';
-import { glint, polygon } from '../../finisherArt';
+import { bladeSamples, glint, polygon } from '../../finisherArt';
 
 type Ink = CanvasRenderingContext2D;
 type Blade = 'edge' | 'shortEdge';
@@ -25,25 +25,8 @@ function returnArc(c: Ink, track: PoseTrack, first: number, last: number) {
   }
 }
 
-// Sample only keys the fighter has passed. The pivot moves with the grip,
-// and the projected length changes as the return stroke turns edge-on.
 function ribbon(c: Ink, track: PoseTrack, first: number, last: number, blade: Blade, color: string, weight: number) {
-  const points = [];
-  for (let i = first + 1; i <= last; i++) {
-    const [a, b] = contactLine(track[i - 1][1], blade);
-    const [h, tip] = contactLine(track[i][1], blade);
-    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    const delta = Math.atan2(tip[1] - h[1], tip[0] - h[0]) - angle;
-    const sweep = Math.atan2(Math.sin(delta), Math.cos(delta));
-    const r = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const length = Math.hypot(tip[0] - h[0], tip[1] - h[1]);
-    for (let j = i === first + 1 ? 0 : 1; j <= 5; j++) {
-      const t = j / 5, theta = angle + sweep * t;
-      const radius = r + (length - r) * t;
-      const dx = Math.cos(theta) * radius, dy = Math.sin(theta) * radius;
-      points.push({ x: a[0] + (h[0] - a[0]) * t + dx, y: a[1] + (h[1] - a[1]) * t + dy, dx, dy });
-    }
-  }
+  const points = bladeSamples(track, first, last, blade, 5);
   const end = points.length - 1;
   for (const [rim, width, fill] of [[0, 0.54, '#110f2ec9'], [0, 0.41, color], [0.015, 0.105, white],
     [0.31, 0.028, white]] as const) {

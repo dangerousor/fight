@@ -5,7 +5,8 @@ import type { SpriteBank } from '../../../engine/spriteSheet';
 import { GROUND_Y, type FighterRuntime } from '../../../engine/types';
 import { drawChakraCloak, drawHeldChakra, drawShurikenShot, drawSmoke, drawVortex } from './chakraArt';
 import { drawFormationSuper, drawSpiralImpact, drawSpiralKick, drawVolley } from './effects';
-import { drawTrace } from '../../finisherArt';
+import { drawTrace, limbStroke } from '../../finisherArt';
+import { arc, white } from '../../duelSupers';
 import { drawFighterSprite } from '../../pixelPainter';
 import { bodyBounds, type FighterArt } from '../module';
 import { windAssist } from './frames';
@@ -48,19 +49,33 @@ export const art: FighterArt = {
     const cloak = f.currentMove?.id === 'burst' && f.stateFrame < 22;
     drawChakraCloak(c, still ? 0 : f.stateFrame, cloak, fighterPalette(f.config, f.useAltPalette, true).outfitShadow);
   },
-  action(c, f, _opponent, still, sprites) {
+  action(c, f, _opponent, still, sprites, bare) {
     const move = f.currentMove;
     if (move?.ultimate && move.ultimate !== 'technique') {
       drawFormationSuper(c, f, sprites, still);
-    } else if (move?.track && move.id !== 'burst') {
+    } else if (!bare && move?.track && move.id !== 'burst') {
       c.save();
       c.translate(f.x, f.y);
       c.scale(f.facing, 1);
       const p = fighterPalette(f.config, f.useAltPalette, f.moveAwakened);
+      const stroke = limbStroke(f);
+      if (stroke) {
+        const angle = Math.atan2(stroke.end[1] - stroke.start[1], stroke.end[0] - stroke.start[0]);
+        c.save();
+        c.translate(...stroke.end);
+        c.rotate(angle);
+        c.globalAlpha = stroke.strength * (still ? 0.4 : 0.9);
+        for (let i = 0; i < (stroke.heavy ? 4 : 2); i++) {
+          const radius = 5 + i * 4.5;
+          c.translate(-7, 0);
+          arc(c, i % 2 ? white : p.auraPrimary, radius * 0.6, radius, i * 2.7 - 1, 2);
+        }
+        c.restore();
+      }
       drawTrace(c, move.track, f.stateFrame, move.projectiles?.[0]?.colorPrimary ?? p.auraPrimary, still);
       c.restore();
     }
-    drawEchoes(c, f, sprites, still);
+    drawEchoes(c, f, sprites, still, bare);
   },
   overlay(c, f, still) {
     const track = f.currentMove?.track;
@@ -72,7 +87,7 @@ export const art: FighterArt = {
   },
 };
 
-function drawEchoes(ctx: CanvasRenderingContext2D, f: FighterRuntime, sprites: SpriteBank, still: boolean): void {
+function drawEchoes(ctx: CanvasRenderingContext2D, f: FighterRuntime, sprites: SpriteBank, still: boolean, bare = false): void {
   if (f.currentMove?.projectiles?.[0]?.kind === 'windShuriken' && f.stateFrame <= 12) {
     for (const dir of [-1, 1]) {
       const pose = windAssist[(Math.floor(f.stateFrame / 3) + (dir === 1 ? 0 : 1)) % 2];
@@ -102,12 +117,12 @@ function drawEchoes(ctx: CanvasRenderingContext2D, f: FighterRuntime, sprites: S
       ctx.fillStyle = 'rgba(123,235,255,0.47)';
       for (let i = 0; i < 6; i++) ctx.fillRect(-14 + i * 9, -57 - (i * 17) % 23, 1.3, 43);
     }
-    drawTrace(ctx, track, f.stateFrame, color, still);
+    if (!bare) drawTrace(ctx, track, f.stateFrame, color, still);
     ctx.globalAlpha = Math.min(0.96, (age + 1) / 3, remaining / 4);
     drawFighterSprite(ctx, sprite);
     drawHeldChakra(ctx, pose, f.stateFrame, still);
     ctx.globalAlpha = 1;
-    drawSmoke(ctx, Math.min(age, remaining), still);
+    if (!bare) drawSmoke(ctx, Math.min(age, remaining), still);
     ctx.restore();
   }
 }

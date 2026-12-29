@@ -1,6 +1,6 @@
 import { fighterArt } from '../content/fighters';
 import { bodyBounds } from '../content/fighters/module';
-import { drawUltimateIntro } from '../content/finisherArt';
+import { drawUltimateIntro, ellipse, polygon } from '../content/finisherArt';
 import { drawFighterSprite, SPRITE_CENTER_X, SPRITE_FOOT_Y } from '../content/pixelPainter';
 import { renderMartialArenaStage, type StageCamera } from '../content/stages/martialArena';
 import { activeStrike, assistCost, getFighterHurtbox, getHitboxWorldRect, getProjectileRect } from './combat';
@@ -33,10 +33,22 @@ function clamp(v: number, min: number, max: number): number {
 
 function behindFighters(v: VfxEntity): boolean {
   // Keep the silhouette visible through impact freezes and ground eruptions.
+  if (v.impact?.strikeAngle !== undefined && v.impact.stop >= 7 &&
+      (v.kind === 'kiBurst' || v.kind === 'comet' || v.kind === 'lightBurst')) return true;
   return v.kind === 'dashAfterimage' || v.kind === 'groundCrack' || v.kind === 'dust' ||
     v.kind === 'flamePillar' || v.kind === 'explosion' || v.kind === 'windVortex' || v.kind === 'crossRift' ||
     v.kind === 'moonBurst' || v.kind === 'moonFracture' || v.kind === 'spiralKick' ||
     v.kind === 'skyRift' || v.kind === 'sageCrash' || v.kind === 'tailStorm';
+}
+
+function currentImpact(state: MatchState, defender?: FighterRuntime) {
+  const active = (v: VfxEntity) => (!defender || v.fighterSlot === defender.slot) &&
+    v.impact && v.frame <= v.impact.stop + (defender ? 3 : 2);
+  if (!state.fighters.some(f => f.config.trial)) return state.vfx.find(active);
+  // Fast follow-ups can land before the previous spark has faded.
+  for (let i = state.vfx.length - 1; i >= 0; i--) {
+    if (active(state.vfx[i])) return state.vfx[i];
+  }
 }
 
 function activeSuperTheme(state: MatchState) {
@@ -111,6 +123,7 @@ export function frameFighters(fighters: MatchState['fighters'], previous?: Stage
 }
 
 export class PixelRenderer {
+  hideEffects = false;
   private sprites: SpriteBank;
   private cam?: StageCamera;
   private reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -139,8 +152,8 @@ export class PixelRenderer {
     if (!fixedView) this.cam = view;
 
     let shakeX = 0, shakeY = 0;
-    if (!this.reducedMotion && state.shakeFrames > 0) {
-      const hit = state.vfx.find(v => v.impact && v.frame <= v.impact.stop + 2);
+    if (!this.hideEffects && !this.reducedMotion && state.shakeFrames > 0) {
+      const hit = currentImpact(state);
       const decay = hit?.impact ? (1 - (hit.frame - 1) / (hit.impact.stop + 2)) ** 2 : 1;
       const shake = state.shakeIntensity * decay;
       if (hit?.impact?.strikeAngle !== undefined) {
@@ -175,14 +188,18 @@ export class PixelRenderer {
     ctx.translate(-camWithShake.x, -camWithShake.y);
 
     // Back VFX (afterimages, ground cracks)
-    for (const v of state.vfx) {
+    const effects = this.hideEffects ? [] : state.vfx;
+    for (const v of effects) {
       if (behindFighters(v)) {
         this.drawVfx(ctx, v, state);
       }
     }
 
     for (const f of state.fighters) {
-      fighterArt(f.config).action(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion, this.sprites);
+      // Stay honest about independent attackers and hazards when studying the bare poses.
+      if (!this.hideEffects || f.currentMove?.hitboxes.some(h => h.echo || h.anchor) || f.currentMove?.targetRange) {
+        fighterArt(f.config).action(ctx, f, state.fighters[f.slot === 0 ? 1 : 0], this.reducedMotion, this.sprites, this.hideEffects);
+      }
     }
 
     // The firing stance and struck silhouette must remain readable through sustained beams.
@@ -220,7 +237,7 @@ export class PixelRenderer {
     }
 
     // Front VFX (hit sparks, punch flurries, charge vortex)
-    for (const v of state.vfx) {
+    for (const v of effects) {
       if (!behindFighters(v)) {
         this.drawVfx(ctx, v, state);
       }
@@ -232,6 +249,10 @@ export class PixelRenderer {
         ctx.rotate(v.impact.strikeAngle ?? (moon ? (v.impact.rising ? -1 : 1) : -0.12));
         const reach = v.kind === 'moonFracture' ? 22 : v.impact.strikeAngle !== undefined ? 3 + v.impact.stop * 0.7 : 5 + v.impact.stop * 1.65;
         ctx.globalAlpha = (this.reducedMotion ? 0.4 : 1) * (5 - v.frame) / 4;
+        if (v.impact.strikeAngle !== undefined && behindFighters(v)) {
+          polygon(ctx, v.color, -reach, 0, 1, -4, 2 * reach, 0, 0, 4);
+          polygon(ctx, '#fffef2', -reach, 0, 0, -2, 2 * reach, 0, 0, 2);
+        }
         ctx.fillStyle = '#fffef2';
         ctx.fillRect(-reach, -1, reach * 2, 2);
         ctx.fillRect(-1, -reach * 0.55, 2, reach * 1.1);
@@ -254,7 +275,7 @@ export class PixelRenderer {
     // 4) BVN Classic HUD, shout banners, combos & round announcements
     this.drawHud(ctx, state, layout);
     this.drawCombos(ctx, state, camWithShake);
-    if (!state.superCutIn.active) this.drawShoutBanners(ctx, state, camWithShake);
+    if (!this.hideEffects && !state.superCutIn.active) this.drawShoutBanners(ctx, state, camWithShake);
     this.drawPhaseAnnouncements(ctx, state);
     return view;
   }
@@ -271,7 +292,7 @@ export class PixelRenderer {
     // Burst mode glowing aura behind fighter!
     const art = fighterArt(f.config);
     const aura = art.model.kind === 'poses' ? awakenedPose(f) && (f.currentMove?.id !== 'burst' || f.stateFrame >= 4) : f.burstFrames > 0;
-    if (aura) {
+    if (aura && !this.hideEffects) {
       ctx.save();
       art.aura(ctx, f, this.reducedMotion ? 0 : frameCount, this.reducedMotion);
       ctx.restore();
@@ -299,7 +320,7 @@ export class PixelRenderer {
     }
 
     // The pose stays frozen for the entire stop, the contact light does not.
-    const impact = state.vfx.find((v) => v.fighterSlot === f.slot && v.impact && v.frame <= v.impact.stop + 3);
+    const impact = currentImpact(state, f);
     const contact = impact?.impact;
     if (!this.reducedMotion && contact?.strikeAngle !== undefined && (f.state === 'hurt' || f.state === 'knockdown')) {
       const weight = Math.min(1, contact.stop / 9) * Math.max(0, 1 - f.stateFrame / 4);
@@ -307,12 +328,12 @@ export class PixelRenderer {
       ctx.rotate((contact.high ? -0.23 : 0.19) * weight);
       ctx.translate(0, 14);
     }
-    if (!this.reducedMotion && (impact ? impact.frame <= 2 : f.state === 'hurt' && f.stateFrame <= 2)) {
+    if (!this.hideEffects && !this.reducedMotion && (impact ? impact.frame <= 2 : f.state === 'hurt' && f.stateFrame <= 2)) {
       ctx.filter = contact?.strikeAngle !== undefined ? 'brightness(1.5)' : 'brightness(2.4)';
     }
     drawFighterSprite(ctx, sprite);
     ctx.filter = 'none';
-    art.overlay?.(ctx, f, this.reducedMotion);
+    if (!this.hideEffects || f.currentMove?.track?.some(([, pose]) => pose.chakra)) art.overlay?.(ctx, f, this.reducedMotion);
     ctx.restore();
 
     // Pixel Guard Shield arc when blocking
@@ -479,6 +500,19 @@ export class PixelRenderer {
 
     ctx.save();
     if (v.impact) {
+      if (v.impact.guardBroken) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(v.facing, 1);
+        const spread = this.reducedMotion ? 0.38 : 1 - alpha ** 3;
+        ctx.globalAlpha = alpha;
+        for (let i = 0; i < 7; i++) {
+          const x = (i % 2 ? -21 : 22) * spread, y = (i - 3) * (5 + 9 * spread);
+          polygon(ctx, '#68c1ff', x - 5, y - 5, x + 2, y - 2, x + 1, y + 5);
+          polygon(ctx, '#f5fbff', x + 2, y - 2, x + 6, y - 3, x + 1, y + 5);
+        }
+        ctx.restore();
+      }
       const paint = fighterArt(state.fighters[v.impact.ownerSlot].config).impacts?.[v.kind];
       if (paint) {
         paint(ctx, v, t, this.reducedMotion);
@@ -670,6 +704,17 @@ export class PixelRenderer {
       case 'groundCrack': {
         ctx.globalAlpha = alpha;
         const spread = Math.round(32 * v.scale);
+        if (v.fighterSlot !== undefined && state.fighters[v.fighterSlot].config.trial) {
+          const d = this.reducedMotion ? 0.5 : 1 - alpha ** 3;
+          ellipse(ctx, '#ffefb3', cx, GROUND_Y, 15 + d * 64, 2 + d * 7, 0, 1.8);
+          for (const side of [-1, 1]) {
+            for (let i = 0; i < 5; i++) {
+              const x = cx + side * (9 + i * 7) * (0.68 + d);
+              const h = alpha * (i % 2 ? 12 : 26) * d * 2;
+              polygon(ctx, i % 2 ? v.secondaryColor : '#ffe59d', x - 8, GROUND_Y, x + side * h, GROUND_Y - h, x + 9, GROUND_Y);
+            }
+          }
+        }
         ctx.fillStyle = v.color;
         ctx.fillRect(cx - spread, GROUND_Y - 2, spread * 2, 4);
         // Flying pixel pebbles

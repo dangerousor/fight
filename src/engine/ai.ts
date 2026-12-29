@@ -1,6 +1,6 @@
 import { assistCost } from './combat';
-import { fighterForm, followFrame, requiredEnergy } from './forms';
-import { createEmptyInput } from './input';
+import { fighterForm, followFrame, requiredEnergy, signatureFollow } from './forms';
+import { createEmptyInput, moveInput } from './input';
 import {
   MAX_ENERGY,
   type AiDifficulty,
@@ -116,6 +116,10 @@ export class AiController {
     if (me.state === 'attack' && me.currentMove) {
       const m = me.currentMove;
       if (m.superFreezeFrames) return snap;
+      const next = signatureFollow(me);
+      if (next && this.rand() < prof.comboCancelChance) {
+        return { ...snap, ...moveInput(next, forward) };
+      }
       if (me.stateFrame === followFrame(m) &&
           this.rand() < prof.comboCancelChance) {
         if (!opp.grounded) snap.up = true;

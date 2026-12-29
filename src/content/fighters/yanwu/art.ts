@@ -2,7 +2,7 @@ import { CORE_IMPACT, CORE_RELEASE, skyCore } from '../../../engine/finishers';
 import { poseIndex } from '../../../engine/poses';
 import { GROUND_Y, type FighterRuntime, type Joint } from '../../../engine/types';
 import { arc, disc, ease, fragments, glow, impactOrigin, turn, unit, white } from '../../duelSupers';
-import { drawTrace, ellipse, glint, polygon } from '../../finisherArt';
+import { drawTrace, ellipse, glint, limbStroke, polygon } from '../../finisherArt';
 import { bodyBounds, type FighterArt, type ShotPainter } from '../module';
 import { paint } from './pose';
 
@@ -162,6 +162,26 @@ export const art: FighterArt = {
   impacts: {
     kiBurst(c, v, t, still) {
       impactOrigin(c, v, t, still);
+      if (v.impact?.strikeAngle !== undefined) {
+        const heavy = v.impact.stop >= 7;
+        const rush = still ? 0.5 : ease(v.frame / (heavy ? 10 : 6));
+        const radius = (heavy ? 42 : 21) * rush + 5;
+        c.rotate(v.impact.strikeAngle);
+        glow(c, 0, 0, radius * 1.4, v.color, 0.6 * (1 - t));
+        for (const s of [-1, 1]) {
+          c.save();
+          c.translate(s * radius * 0.22, 0);
+          arc(c, v.color, radius * 0.42, radius, s === 1 ? -1.2 : 1.94, (heavy ? 5 : 3) * (1 - t));
+          arc(c, white, radius * 0.44, radius, s === 1 ? -1.16 : 2, 1);
+          c.restore();
+        }
+        for (let i = -3; i <= 3; i++) {
+          const length = radius * (1.95 - 0.36 * Math.abs(i)), y = i * radius * 0.31;
+          const base = length * (0.22 + 0.8 * t);
+          polygon(c, i % 2 ? v.color : white, base, y * t - 1.5, length, y, base, y * t + 1.5);
+        }
+        return;
+      }
       const r = 6 + ((v.impact?.stop ?? 0) > 6 ? 42 : 26) * (still ? 0.5 : ease(t));
       glow(c, 0, 0, r * 1.55, v.color, 0.57);
       for (let i = 0; i < 11; i++) {
@@ -173,6 +193,32 @@ export const art: FighterArt = {
   },
   action(c, f, _opponent, still) {
     const n = f.stateFrame;
+    const stroke = limbStroke(f);
+    if (stroke) {
+      const { start: [x, y], end: [u, v], strength, heavy, foot } = stroke;
+      const color = f.moveAwakened ? '#ffb628' : '#32c9ff';
+      const bow = foot ? 16 : 5;
+      const width = heavy ? 16 : 8;
+      c.save();
+      c.translate(f.x, f.y);
+      c.scale(f.facing, 1);
+      c.globalAlpha = strength * (still ? 0.46 : 0.88);
+      for (const [rim, ink] of [[1, '#102658'], [0.78, color], [0.23, white]] as const) {
+        c.beginPath();
+        c.moveTo(x - 9, y);
+        c.quadraticCurveTo(Math.max(x, u) + bow, (y + v) / 2 - width * rim, u + 2, v);
+        c.quadraticCurveTo(Math.max(x, u) + bow - width * rim, (y + v) / 2 + width * rim, x - 9, y);
+        c.fillStyle = ink;
+        c.fill();
+      }
+      if (heavy && !still) {
+        for (let i = 0; i < 5; i++) {
+          const dy = (i - 2) * 7;
+          polygon(c, i % 2 ? color : white, -37 - 7 * (i % 2), y + dy, u, v, 0, (v + y) / 2 + dy * 0.65 + 1.3);
+        }
+      }
+      c.restore();
+    }
     if (f.currentMove?.ultimate === 'skyCore') {
       c.save();
       spirit(c, f, still ? 0 : n);

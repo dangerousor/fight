@@ -14,6 +14,16 @@ const paletteP1: FighterPalette = {
   auraPrimary: steel, auraSecondary: '#fff8d2',
 };
 
+function turnCut(awake: boolean) {
+  const frame = awake ? 5 : 7;
+  return skill(awake ? '错锋换位' : '回身截月', '绕至背面斜切，贴墙留在正面，再按攻击接回原连段', 23, {
+    cancelStart: frame + 1, cancelEnd: 19, sfxEvents: [{ frame: 2, sfx: 'dash' }],
+    hitboxes: [hit(frame, 55, awake ? 38 : 43, {
+      hitstop: awake ? 7 : 9, knockbackX: 2.1, hitstun: 24, sfx: 'returnSlice', sparkColor: awake ? '#7defff' : steel,
+    })],
+  });
+}
+
 const longBlade = (trial: boolean, moons = trial ? trialMoonFrames : blackMoonFrames) => form('normal', trial ? trialBlade(false) : heavyBlade, {
   name: '斩月', tip: trial ? '踏步斜斩，转腰回扫，举刀重劈' : '拔刀探刺、横扫、反挑，低位截腰后举刀重劈', reach: 56, stride: -0.5, power: 36,
   lights: [trial ? '踏步斜斩' : '探锋', trial ? '转身回扫' : '截膝', '背刃挑', '拦腰刺', trial ? '落刃重劈' : '断脊'], color: steel,
@@ -33,6 +43,7 @@ const longBlade = (trial: boolean, moons = trial ? trialMoonFrames : blackMoonFr
     }),
   },
 }, {
+  ...(trial && { cross: turnCut(false) }),
   specialNeutral: skill('月牙天冲', trial ? '月牙击飞，提前按前＋技能追斩' : '拔刀快斩，月牙出手后可接方向技', 29, {
     projectiles: [shot('bladeWave', trial ? '#69dfff' : steel, 10, 10.4, 53, {
       width: 33, height: 47, lifeFrames: 33, hitstop: trial ? 15 : 5,
@@ -124,6 +135,7 @@ const paired = (trial: boolean) => form('awakened', trial ? trialBlade(true) : s
     }),
   },
 }, {
+  ...(trial && { cross: turnCut(true) }),
   specialNeutral: skill('月牙十字冲', '短刀横划，长刀纵劈，合成十字放出', 24, {
     projectiles: [shot('getsugaCross', ember, 12, 10, 51, { width: 50, height: 50, hitstop: 5 })],
   }),
@@ -169,7 +181,7 @@ const paired = (trial: boolean) => form('awakened', trial ? trialBlade(true) : s
 
 export const createZhefeng = (trial: boolean) => fighter({
   id: 'zhefeng', name: '折锋', title: '黑崎一护 · 千年血战篇', theme: 'blade',
-  ...(trial && { trial: { combo: ['light1', 'light2', 'light5'] } }),
+  ...(trial && { trial: { combo: ['light1', 'light2', 'light5'], signature: ['light1', 'light2', 'cross', 'light5'] } }),
   archetype: '斩月 · 月牙天冲', description: '拔刀挥出月牙。觉醒后短刀横划、长刀纵劈，合为十字冲。',
   maxHp: 1010, walkSpeed: 3.05, jumpVelocity: -10.6, doubleJumpVelocity: -9.3,
   dashSpeed: 9.6, dashFrames: 11, hurtboxWidth: 26, hurtboxHeight: 48,
@@ -180,4 +192,4 @@ export const createZhefeng = (trial: boolean) => fighter({
 }, longBlade(trial), paired(trial), '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲', staging);
 
 export const ZHEFENG_CONFIG = createZhefeng(false);
-export const ZHEFENG = { config: ZHEFENG_CONFIG, art, sounds };
+export const ZHEFENG = { config: ZHEFENG_CONFIG, createTrial: () => createZhefeng(true), art, sounds };

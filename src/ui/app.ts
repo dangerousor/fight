@@ -10,9 +10,10 @@ import { PracticeTape } from '../engine/replay';
 import { SoundEngine } from '../engine/sound';
 import { SpriteBank } from '../engine/spriteSheet';
 import { FrameMeter } from './frameMeter';
-import { moveCommands } from './moveCommands';
+import { moveCommands, signatureCommand } from './moveCommands';
 import { PracticeReview } from './practiceReview';
 import {
+  BURST_FRAMES,
   ENERGY_PER_BAR,
   FIXED_DT,
   LOGIC_HEIGHT,
@@ -58,9 +59,10 @@ export class FightGameApp {
   private aiDifficulty: AiDifficulty = 'normal';
   private readonly duel = import.meta.env.DEV && new URLSearchParams(location.search).get('duel') === '1'
     ? createDuelRosters() : undefined;
-  private roster = this.duel?.current ?? FIGHTER_ROSTER;
-  private p1FighterId = this.roster[0].id;
-  private p2FighterId = this.roster[1].id;
+  private roster = this.duel && new URLSearchParams(location.search).get('trial') === '1' ? this.duel.trial : FIGHTER_ROSTER;
+  private practiceStart?: 'normal' | 'awakened' = this.roster === this.duel?.trial ? 'normal' : undefined;
+  private p1FighterId = this.duel ? 'zhefeng' : this.roster[0].id;
+  private p2FighterId = this.duel ? 'zhiyuan' : this.roster[1].id;
   private p1AssistId = ASSIST_ROSTER[0].id;
   private p2AssistId = ASSIST_ROSTER[1].id;
 
@@ -194,14 +196,38 @@ export class FightGameApp {
     if (!duel) return;
     const bar = document.createElement('section');
     bar.className = 'duel-bar';
-    bar.setAttribute('aria-label', '两人手感对照');
+    bar.setAttribute('aria-label', '七人手感对照');
     bar.innerHTML = `
       <div><strong data-match></strong><span data-hint></span></div>
+      <button class="pixel-btn primary" data-signature type="button">招牌示范</button>
+      <button class="pixel-btn" data-normal type="button" title="贴身重开，1P 常态">贴身常态</button>
+      <button class="pixel-btn" data-awake type="button" title="贴身重开，1P 觉醒">贴身觉醒</button>
+      <button class="pixel-btn" data-select type="button">选人</button>
       <button class="pixel-btn" data-swap type="button">交换角色</button>
+      <button class="pixel-btn" data-fx type="button" aria-pressed="false">去特效</button>
       <button class="pixel-btn" data-mode type="button" title="切换模式并重开"></button>
       <button class="pixel-btn active" data-switch type="button"></button>`;
     this.root.querySelector('.brand-badge')!.setAttribute('aria-live', 'polite');
     bar.addEventListener('click', () => this.sound.unlock());
+    bar.querySelector<HTMLButtonElement>('[data-select]')!.onclick = () => {
+      this.sound.stopAll();
+      this.openCharacterSelect();
+    };
+    bar.querySelector<HTMLButtonElement>('[data-normal]')!.onclick = () => {
+      this.practiceStart = 'normal';
+      this.startBattle();
+    };
+    bar.querySelector<HTMLButtonElement>('[data-awake]')!.onclick = () => {
+      this.practiceStart = 'awakened';
+      this.startBattle();
+    };
+    bar.querySelector<HTMLButtonElement>('[data-signature]')!.onclick = () => this.toggleReview(true);
+    const fx = bar.querySelector<HTMLButtonElement>('[data-fx]')!;
+    fx.onclick = () => {
+      this.renderer.hideEffects = !this.renderer.hideEffects;
+      fx.setAttribute('aria-pressed', String(this.renderer.hideEffects));
+      fx.textContent = this.renderer.hideEffects ? '恢复特效' : '去特效';
+    };
     bar.querySelector<HTMLButtonElement>('[data-swap]')!.onclick = () => {
       [this.p1FighterId, this.p2FighterId] = [this.p2FighterId, this.p1FighterId];
       this.startBattle();
@@ -218,7 +244,7 @@ export class FightGameApp {
     this.duelBar = bar;
   }
 
-  private toggleReview(): void {
+  private toggleReview(playSignature = false): void {
     if (!this.history || !this.match) return;
     this.sound.unlock();
     this.sound.stopAll();
@@ -235,7 +261,7 @@ export class FightGameApp {
     } else {
       this.input.detach();
       this.modalOverlay.classList.add('hidden');
-      this.review = new PracticeReview(this.match, this.history, this.input.getLayout(), () => this.sound.stopAll(), this.roster);
+      this.review = new PracticeReview(this.match, this.history, this.input.getLayout(), () => this.sound.stopAll(), this.roster, playSignature);
       this.keyGuideBar.before(this.review.element);
     }
     this.updateToolbarAndKeybar();
@@ -301,13 +327,15 @@ export class FightGameApp {
       const fighter = getFighterById(this.p1FighterId, this.roster);
       const awake = !!this.match?.fighters[0].burstFrames;
       const k = controlKeys(layoutMeta.id, 0);
-      const normal = trial ? `按住 ${k.attack} 打 ${lightChain(fighter).length} 段` : `连按 ${k.attack} 打 5 段`;
-      const skill = fighter.id === 'zhefeng' ? `${k.special} ${awake ? '十字冲' : '月牙'} · ${k.superBtn} 必杀`
-        : `走近后按前＋${k.special} ${awake ? '夹击' : '持丸突进'}`;
-      const power = awake ? '觉醒中，必杀一格' : `满气 ${k.attack}+${k.jump} 爆气`;
+      const hint = fighter.trial
+        ? `按住 ${k.attack} 打 ${lightChain(fighter).length} 段　招牌 ${signatureCommand(k, fighter.trial)}`
+        : `连按 ${k.attack} 打 5 段　${awake ? '觉醒中，必杀一格' : `满气 ${k.attack}+${k.jump} 爆气`}`;
       this.root.querySelector('.brand-badge')!.textContent = trial ? '试打版' : '现版';
-      bar.querySelector('[data-match]')!.textContent = practice ? '自由练习' : '本地双人';
-      bar.querySelector('[data-hint]')!.textContent = `1P ${fighter.name}　贴身${normal} · ${skill} · ${power}`;
+      bar.querySelector('[data-match]')!.textContent = `${practice ? '练习' : '双人'}　1P ${fighter.name} · ${awake ? '觉醒' : '常态'}`;
+      bar.querySelector('[data-hint]')!.textContent = hint;
+      bar.querySelector<HTMLButtonElement>('[data-signature]')!.hidden = !practice || !trial;
+      bar.querySelector<HTMLButtonElement>('[data-normal]')!.hidden = !practice;
+      bar.querySelector<HTMLButtonElement>('[data-awake]')!.hidden = !practice;
       bar.querySelector('[data-mode]')!.textContent = practice ? '本地双人' : '自由练习';
       bar.querySelector('[data-switch]')!.textContent = `切到${trial ? '现版' : '试打版'}并重开`;
     }
@@ -610,6 +638,16 @@ export class FightGameApp {
       p1Assist: getAssistById(this.p1AssistId),
       p2Assist: getAssistById(this.p2AssistId),
     });
+    if (this.duel && this.selectedMode === 'training' && this.practiceStart) {
+      const [actor, target] = this.match.fighters;
+      const center = (actor.x + target.x) / 2;
+      actor.x = center - 17;
+      target.x = center + 17;
+      if (this.practiceStart === 'awakened') {
+        actor.burstFrames = BURST_FRAMES;
+        actor.energy = 0;
+      }
+    }
 
     this.titleOverlay.classList.add('hidden');
     this.selectOverlay.classList.add('hidden');
@@ -672,9 +710,10 @@ export class FightGameApp {
           <h4>${slot + 1}P · ${f.name} · ${awakened ? '觉醒' : '常态'} <span>前 ${isLeft ? k.right : k.left}　后 ${isLeft ? k.left : k.right}</span></h4>
           <div class="move-basics">${k.down} 格挡 · ${k.jump} 跳跃／二段跳 · ${k.dash} 瞬步／替身 · ${k.assist} 援护</div>
           <div class="combo-routes">
+            ${f.trial ? `<strong>招牌</strong><span>${signatureCommand(k, f.trial)}</span>` : ''}
             <strong>换边</strong><span>${chain} › 前+${k.attack} › 后+${k.attack} › ${remaining}</span>
             <strong>空连</strong><span>${chain} › ${k.up}+${k.attack} › ${k.jump} 追击 › ${k.attack} × 2 › ${k.down}+${k.attack}</span>
-            <strong>追击</strong><span>${k.special} › 前+${k.special} › ${k.up}+${k.attack} › ${k.jump} 追击</span>
+            <strong>追击</strong><span>${k.special} › 前+${k.special}${form.moves.waveRush.launcherCancelFrame ? ` › ${k.up}+${k.attack} › ${k.jump} 追击` : ''}</span>
             <strong>一格</strong><span>${chain} › 前+${k.special} › ${k.superBtn}</span>
             <strong>接力</strong><span>${chain}+${k.assist} › 援护命中 › 前+${k.special}</span>
           </div>

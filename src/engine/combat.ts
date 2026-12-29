@@ -195,7 +195,7 @@ export function getHitboxWorldRect(f: FighterRuntime, hb: HitboxSpec): Rect & { 
   if (hb.stroke) {
     const { radius } = hb.stroke;
     let { from, to } = hb.stroke;
-    let swingAngle: number | undefined;
+    let { swingAngle } = hb.stroke;
     const track = f.currentMove?.track;
     if (track && !hb.echo && f.stateFrame >= hb.startFrame && f.stateFrame <= hb.endFrame) {
       const index = poseIndex(track, f.stateFrame);
@@ -781,6 +781,7 @@ function handleFighterControl(
       return;
     }
     if (hit && move.id === 'upAttack' && !fighter.grounded && fighter.jumpsUsed < 2 &&
+        (!fighter.config.trial || !opponent.grounded) &&
         opponent.state === 'hurt' && input.jumpPressed) {
       chaseLauncher(fighter, opponent, events);
       consumeInput?.(fighter.slot, 'jump');
@@ -1211,7 +1212,8 @@ function updateFighterStateAndPhysics(
     const hardLanding = fighter.config.trial && fighter.state === 'hurt' && wasAir && fighter.vy > 4.2;
     if (bounce || hardLanding) {
       addShake(state, 6, 3);
-      spawnVfx(state, 'groundCrack', fighter.x, GROUND_Y, fighter.facing, '#fde68a', '#fb923c', 18, 0.9);
+      spawnVfx(state, 'groundCrack', fighter.x, GROUND_Y, fighter.facing, '#fde68a', '#fb923c', 18, 0.9,
+        fighter.config.trial ? { fighterSlot: fighter.slot } : undefined);
       events.push(soundAt(state, fighter.x, 'groundImpact'));
     }
     if (bounce) {
@@ -1374,7 +1376,7 @@ function applyHitToDefender(
 
   state.hitstopFrames = Math.max(state.hitstopFrames, params.hitstop);
   const impact = params.impact;
-  const physical = impact === 'palmSpark' || impact === 'edgeSpark' || impact === 'bladeCut';
+  const physical = params.swingAngle !== undefined || impact === 'palmSpark' || impact === 'edgeSpark' || impact === 'bladeCut';
   const strength = physical ? Math.min(6, (params.hitstop - 3) * 0.75)
     : impact ? Math.min(6, params.hitstop * 0.57) : params.damage >= 40 ? 6 : params.damage >= 24 ? 3.5 : 2;
   if (strength > 0) addShake(state, physical ? 6 : Math.max(4, params.hitstop + 2), strength);
@@ -1392,9 +1394,11 @@ function applyHitToDefender(
     params.damage >= 45 ? 1.25 : 1.0,
     impact ? {
       fighterSlot: defender.slot,
+      ...(attacker.config.trial && { burstActive: params.burstActive }),
       impact: {
         ownerSlot: attacker.slot, stop: params.hitstop, projectile: params.projectileKind,
         projectileBox: params.projectileBox,
+        ...(attacker.config.trial && isBlocking && { guardBroken: true }),
         rising: params.knockbackY < 0 && !knockdown,
         ...(physical && {
           strikeAngle: params.swingAngle ?? Math.atan2(params.knockbackY, Math.abs(params.knockbackX)),
@@ -1572,10 +1576,10 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
       const isFinalHit = p.hitsRemaining === 0;
       const hold = isFinalHit ? undefined : p.hold;
       const assistLaunch = p.sourceMove === null && p.kind === 'shockwave' && defender.state === 'hurt';
-      const fracture = p.impact === 'moonFracture';
-      const impactX = fracture ? (Math.max(pRect.x, hurtRect.x) + Math.min(pRect.x + pRect.w, hurtRect.x + hurtRect.w)) / 2
+      const showContact = p.impact === 'moonFracture' || p.impact === 'refraction';
+      const impactX = showContact ? (Math.max(pRect.x, hurtRect.x) + Math.min(pRect.x + pRect.w, hurtRect.x + hurtRect.w)) / 2
         : p.holding ? p.x : defender.x - p.facing * 8;
-      const impactY = fracture ? (Math.max(pRect.y, hurtRect.y) + Math.min(pRect.y + pRect.h, hurtRect.y + hurtRect.h)) / 2
+      const impactY = showContact ? (Math.max(pRect.y, hurtRect.y) + Math.min(pRect.y + pRect.h, hurtRect.y + hurtRect.h)) / 2
         : p.holding ? p.y : clamp(p.y, hurtRect.y + 8, defender.y - 10);
       const connected = applyHitToDefender(
         state,
@@ -1583,7 +1587,7 @@ function updateProjectiles(state: MatchState, events: CombatEvent[]): void {
         defender,
         {
           projectileKind: p.kind,
-          projectileBox: fracture ? pRect : undefined,
+          projectileBox: showContact ? pRect : undefined,
           burstActive: p.burstActive,
           damage: hold?.damage ?? p.damage,
           chipDamage: p.chipDamage,

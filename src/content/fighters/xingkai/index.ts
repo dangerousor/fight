@@ -2,7 +2,7 @@ import { GRAB_END, METEOR_FINISH, METEOR_START, THROW_IMPACT } from '../../../en
 import type { FighterPalette } from '../../../engine/types';
 import { fighter, form, hit, shot, skill, step } from '../kit';
 import { art } from './art';
-import { ARROW_RELEASE, choreography, staging } from './frames';
+import { ARROW_RELEASE, choreography, flurryFrames, staging, trialGauntlets } from './frames';
 import { sounds } from './sounds';
 
 const ice = '#79dcff';
@@ -33,10 +33,25 @@ function rollingCrush(gold: boolean) {
   });
 }
 
-const pegasus = form('normal', choreography(false), {
+function weave(gold: boolean) {
+  const second = gold ? 7 : 9;
+  const sparkColor = gold ? sun : ice;
+  return skill(gold ? '掠翼双穿' : '滑步破肋', '贴身两拳，第二拳后接下＋技能或继续普攻', 22, {
+    cancelStart: second, cancelEnd: 19, velocityEvents: [step(1, gold ? 9 : 7), step(4, 1.5), step(second - 1, 4)],
+    sfxEvents: [{ frame: 1, sfx: 'dash' }],
+    hitboxes: [
+      hit(gold ? 3 : 5, 40, 18, { hitstop: 3, knockbackX: 1.4, impact: 'comet', sparkColor }),
+      hit(second, 42, 27, { hitstop: gold ? 4 : 6, knockbackX: 1.2, impact: 'comet', sparkColor }),
+    ],
+  });
+}
+
+const pegasus = (trial: boolean) => form('normal', trial ? trialGauntlets(false) : choreography(false), {
   name: '天马', tip: '滑步刺拳接截腿，摆拳、短直拳抢位，蹬地贯拳送远', reach: 42, stride: 0, power: 31,
   lights: ['试探刺拳', '截腿', '摆拳', '进步直拳', '天马重拳'], projectile: 'starOrb', color: ice, speed: 8.3,
+  ...(trial && { impact: 'comet' }),
 }, {
+  ...(trial && { drive: weave(false) }),
   specialNeutral: skill('天马·拳压', '踏步出拳，拳劲离手后可以追击', 22, {
     projectiles: [shot('starOrb', ice, 8, 8.3, 48, { hitstop: 4, knockbackX: 4.2 })],
   }),
@@ -52,7 +67,15 @@ const pegasus = form('normal', choreography(false), {
     superArmor: true, velocityEvents: [step(4, 10.2, -2.4), step(14, 3)],
     hitboxes: [hit(5, 42, 62, { endFrame: 14, knockbackX: 6.8, knockbackY: -8 })],
   }),
-  specialDown: skill('天马七连拳', '贴身交替打出七拳，末击震飞', 38, {
+  specialDown: trial ? skill('星轨七连拳', '高低交替三组短拳，沉肩蓄势后贯拳送远', 45, {
+    velocityEvents: [step(2, 3.6), step(10, 2.4), step(18, 2.6), step(25, 0), step(29, 5.2), step(31, 0.5)],
+    hitboxes: flurryFrames.map((frame, i) => hit(frame, 42, i === 6 ? 88 : 15, {
+      hitstop: [2, 3, 2, 4, 2, 4, 13][i], hitstun: 15, blockstun: 5,
+      knockbackX: i === 6 ? 10.5 : 0.65, knockbackY: i === 6 ? -5 : 0, knockdown: i === 6,
+      energyGainAttacker: i === 6 ? 9 : 2, energyGainDefender: i === 6 ? 8 : 2, sfx: i === 6 ? 'cometImpact' : 'barrageTick',
+      impact: 'comet', sparkColor: ice,
+    })),
+  }) : skill('天马七连拳', '贴身交替打出七拳，末击震飞', 38, {
     velocityEvents: [step(4, 2.2)],
     hitboxes: Array.from({ length: 7 }, (_, i) => hit(5 + i * 4, 46, i === 6 ? 28 : 14, {
       hitstop: i === 6 ? 7 : 2, hitstun: 16, knockbackX: i === 6 ? 7.5 : 0.75,
@@ -98,10 +121,12 @@ const pegasus = form('normal', choreography(false), {
   superDown: rollingCrush(false),
 });
 
-const sagittarius = form('awakened', choreography(true), {
+const sagittarius = (trial: boolean) => form('awakened', trial ? trialGauntlets(true) : choreography(true), {
   name: '射手座', tip: '压低身位冲入，勾拳逼近，重击送远', reach: 43, stride: 1.5, power: 29,
   lights: ['破风拳', '下段直拳', '闪身拳', '旋踢', '黄金重拳'], projectile: 'starOrb', color: sun, speed: 10,
+  ...(trial && { impact: 'comet' }),
 }, {
+  ...(trial && { drive: weave(true) }),
   specialNeutral: skill('黄金连拳', '高低两道拳劲相继前冲，不折返', 24, {
     projectiles: [shot('starOrb', sun, 5, 10, 24), shot('starOrb', sun, 10, 11, 29)],
   }),
@@ -115,7 +140,15 @@ const sagittarius = form('awakened', choreography(true), {
   specialUp: skill('双翼升击', '跃起直击，再补一记斜踢', 27, {
     velocityEvents: [step(3, 4, -6)], hitboxes: [hit(4, 47, 26, { knockbackY: -5 }), hit(9, 53, 37, { knockbackY: -7 })],
   }),
-  specialDown: skill('俯身双击', '扫腿接贴地拳压', 28, {
+  specialDown: trial ? skill('双翼贯星', '切入腰侧，交错两拳后展翼斜贯，打空不会追人', 30, {
+    velocityEvents: [step(1, 7.2), step(4, 1.5), step(11, 0), step(13, 6.5), step(16, 0)],
+    hitboxes: [
+      hit(3, 41, 23, { hitstop: 3, impact: 'comet', sparkColor: sun }),
+      hit(7, 41, 26, { hitstop: 4, impact: 'comet', sparkColor: sun }),
+      hit(15, 50, 76, { hitstop: 12, knockdown: true, knockbackX: 7, knockbackY: -9,
+        sfx: 'cometImpact', impact: 'comet', sparkColor: sun }),
+    ],
+  }) : skill('俯身双击', '扫腿接贴地拳压', 28, {
     hitboxes: [hit(5, 42, 27)], projectiles: [shot('groundWave', sun, 11, 10, 29, { knockdown: true })],
   }),
   specialMotion: skill('射手座·连打', '勾拳连打，末击后可接挑空', 30, {
@@ -139,7 +172,9 @@ const sagittarius = form('awakened', choreography(true), {
   superDown: rollingCrush(true),
 });
 
-export const XINGKAI_CONFIG = fighter({
+const createXingkai = (trial: boolean) => fighter({
+  ...(trial && { trial: { combo: ['light1', 'light2', 'light3', 'light4', 'light5'],
+    signature: ['light1', 'light2', 'drive', 'specialDown'] } }),
   id: 'xingkai', name: '星铠', title: '天马座星矢', theme: 'star',
   archetype: '流星连拳 · 回旋投', description: '连拳汇成一记彗星拳，贴身抓投。披上射手座黄金圣衣后可开弓远射。',
   maxHp: 980, walkSpeed: 3.45, jumpVelocity: -11.2, doubleJumpVelocity: -9.8,
@@ -149,6 +184,7 @@ export const XINGKAI_CONFIG = fighter({
     ...paletteP1, outfitPrimary: '#ffce4b', outfitShadow: '#ad5119', outfitSecondary: '#f5ab23',
     boot: '#ee911c', accentGlow: '#fffca1', auraPrimary: sun, auraSecondary: '#fff9cd', outline: '#451823'
   },
-}, pegasus, sagittarius, '射手座黄金圣衣', '展翼换步，满弦发射黄金箭', staging);
+}, pegasus(trial), sagittarius(trial), '射手座黄金圣衣', '展翼换步，满弦发射黄金箭', staging);
 
-export const XINGKAI = { config: XINGKAI_CONFIG, art, sounds };
+export const XINGKAI_CONFIG = createXingkai(false);
+export const XINGKAI = { config: XINGKAI_CONFIG, createTrial: () => createXingkai(true), art, sounds };
