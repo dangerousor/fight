@@ -22,7 +22,7 @@ function validate({ config, art, sounds: cues }: FighterModule): void {
     if (tracked !== !!form.stances || (form.stances && Object.values(form.stances).some((seq) => !seq.length))) {
       throw new Error(`${label}：站姿表与造型不匹配`);
     }
-    if (config.trial && !form.stances?.knockdown[2]) throw new Error(`${label}：试打版需有击飞、下落、着地姿势`);
+    if (config.trial && !form.stances?.knockdown[2]) throw new Error(`${label}：需有击飞、下落、着地姿势`);
     for (const [id, move] of Object.entries(form.moves)) {
       const name = `${label} · ${move.displayName}`;
       if (id !== move.id || !Number.isInteger(move.totalFrames) || move.totalFrames <= 0) throw new Error(`${name}：招式 ID 或总帧数无效`);
@@ -64,6 +64,7 @@ function validate({ config, art, sounds: cues }: FighterModule): void {
 for (const fighter of fighters) {
   const { config, sounds: cues } = fighter;
   if (byId.has(config.id)) throw new Error(`重复主战：${config.id}`);
+  if (!config.trial) throw new Error(`${config.name}：缺少基础和招牌连段`);
   validate(fighter);
   byId.set(config.id, fighter);
   if (!cues) continue;
@@ -76,13 +77,13 @@ for (const fighter of fighters) {
 export const FIGHTER_ROSTER = fighters.map(({ config }) => config);
 
 export function createDuelRosters() {
-  const trial = fighters.map((fighter) => {
-    const config = fighter.createTrial();
-    if (!config.trial || config.id !== fighter.config.id) throw new Error(`${fighter.config.name}：试打名册配置不符`);
+  const legacy = fighters.map((fighter) => {
+    const config = fighter.createLegacy();
+    if (config.trial || config.id !== fighter.config.id) throw new Error(`${fighter.config.name}：旧版名册配置不符`);
     validate({ ...fighter, config });
     return config;
   });
-  return { current: FIGHTER_ROSTER, trial };
+  return { current: FIGHTER_ROSTER, legacy };
 }
 
 function lookup(id: string): FighterModule {

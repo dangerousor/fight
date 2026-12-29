@@ -165,5 +165,5 @@ const createSiheng = (trial: boolean) => fighter({
   burstPalette: { ...paletteP1, outfitPrimary: '#1d2542', outfitSecondary: '#374477', auraPrimary: blue, auraSecondary: '#ceffff' },
 }, blindfold(trial), sixEyes(trial), '六眼·摘下眼罩', '短距换位，缩短虚式的合成过程', staging);
 
-export const SIHENG_CONFIG = createSiheng(false);
-export const SIHENG = { config: SIHENG_CONFIG, createTrial: () => createSiheng(true), art, sounds };
+export const SIHENG_CONFIG = createSiheng(true);
+export const SIHENG = { config: SIHENG_CONFIG, createLegacy: () => createSiheng(false), art, sounds };

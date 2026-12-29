@@ -51,7 +51,7 @@ export interface FighterArt {
 
 export interface FighterModule {
   config: FighterConfig;
-  createTrial(): FighterConfig;
+  createLegacy(): FighterConfig;
   art: FighterArt;
   sounds?: SoundBank;
 }

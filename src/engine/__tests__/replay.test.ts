@@ -22,8 +22,7 @@ function serialize(state: MatchState) {
 }
 
 describe('practice recordings', () => {
-  const { trial } = createDuelRosters();
-  const blade = getFighterById('zhefeng', trial), palm = getFighterById('zhiyuan', trial);
+  const blade = getFighterById('zhefeng'), palm = getFighterById('zhiyuan');
 
   it('replays the crossing cut after awakening expires mid-swing without creating a second impact', () => {
     const state = practice(blade, palm);
@@ -47,7 +46,7 @@ describe('practice recordings', () => {
     expect(serialize(tape.restore(tape.last))).toEqual(serialize(state));
   });
 
-  it('keeps the trial kit and held attack when rewinding across the finisher and replaying a different clip', () => {
+  it('keeps the held attack when rewinding across the finisher and replaying a different clip', () => {
     const state = practice(palm, blade);
     state.fighters[1].x = state.fighters[0].x + 34;
     const tape = new PracticeTape();
@@ -178,14 +177,14 @@ describe('practice recordings', () => {
 });
 
 describe('on-demand playback', () => {
-  const { trial } = createDuelRosters();
+  const { legacy } = createDuelRosters();
 
   it.each([
     ['yanwu', 6, 6], ['xingkai', 11, 7], ['yaolei', 4, 4], ['zhefeng', 4, 4],
     ['zhiyuan', 5, 5], ['minglv', 5, 5], ['siheng', 4, 6],
   ] as const)('plays the entire %s signature as one connected string and rewinds the finish', (id, normal, awakened) => {
-    const config = getFighterById(id, trial);
-    const live = practice(config, getFighterById('zhiyuan', trial));
+    const config = getFighterById(id);
+    const live = practice(config);
     const before = serialize(live);
     for (const awake of [false, true]) {
       const { tape, cue } = demonstrate(live, config, awake, 'signature');
@@ -211,7 +210,7 @@ describe('on-demand playback', () => {
     expect(serialize(live)).toBe(before);
   });
 
-  it.each([...FIGHTER_ROSTER, ...trial])('starts every $name move in the selected form through combat input', (config) => {
+  it.each([...FIGHTER_ROSTER, ...legacy])('starts every $name move in the selected form through combat input', (config) => {
     const live = practice();
     for (const awake of [false, true]) {
       for (const move of Object.values(fighterForm(config, awake).moves)) {
@@ -229,7 +228,7 @@ describe('on-demand playback', () => {
   });
 
   it('keeps the lead-in to the fifth normal available before the requested move', () => {
-    const state = practice();
+    const state = practice(getFighterById('xingkai'));
     const { tape, cue } = demonstrate(state, state.fighters[0].config, false, 'light5');
     expect(tape.restore(cue - 1).fighters[0].currentMove?.id).toBe('light4');
     expect(tape.restore(cue).fighters[0].comboCount).toBe(4);

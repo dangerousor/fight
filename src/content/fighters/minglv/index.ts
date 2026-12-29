@@ -160,5 +160,5 @@ const createMinglv = (trial: boolean) => fighter({
   burstPalette: { ...paletteP1, hairHighlight: '#df5239', auraPrimary: fire, auraSecondary: '#fff670' },
 }, stream(trial), kagura(trial), '火之神神乐', '改用日轮刀的旋身斩与爆发步法', staging);
 
-export const MINGLV_CONFIG = createMinglv(false);
-export const MINGLV = { config: MINGLV_CONFIG, createTrial: () => createMinglv(true), art, sounds };
+export const MINGLV_CONFIG = createMinglv(true);
+export const MINGLV = { config: MINGLV_CONFIG, createLegacy: () => createMinglv(false), art, sounds };

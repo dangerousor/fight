@@ -1070,7 +1070,10 @@ function updateFighterStateAndPhysics(
       for (const ve of move.velocityEvents) {
         if (ve.frame === f) {
           if (ve.vx !== undefined) {
-            fighter.vx = (ve.relativeFacing !== false ? fighter.facing : 1) * ve.vx;
+            const direction = ve.relativeFacing !== false ? fighter.facing : 1;
+            // A launcher's opening step must not brake the approach set by a confirmed rush.
+            const openingStep = move.id === 'upAttack' && f === 1 && ve.relativeFacing !== false && ve.vx > 0;
+            fighter.vx = direction * (openingStep ? Math.max(ve.vx, fighter.vx * direction) : ve.vx);
           }
           if (ve.vy !== undefined) {
             fighter.vy = ve.vy;

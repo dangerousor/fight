@@ -220,5 +220,5 @@ export const createZhiyuan = (trial: boolean) => fighter({
   paletteP2: { ...paletteP1, outfitPrimary: '#48bbf2', outfitShadow: '#245395', accent: '#ff6b7b', accentGlow: '#cdf7ff' },
 }, swift(trial), paired(trial), '六道仙人模式', '九喇嘛金焰过渡到六道外衣与求道玉', staging);
 
-export const ZHIYUAN_CONFIG = createZhiyuan(false);
-export const ZHIYUAN = { config: ZHIYUAN_CONFIG, createTrial: () => createZhiyuan(true), art, sounds };
+export const ZHIYUAN_CONFIG = createZhiyuan(true);
+export const ZHIYUAN = { config: ZHIYUAN_CONFIG, createLegacy: () => createZhiyuan(false), art, sounds };

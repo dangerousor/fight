@@ -10,6 +10,7 @@ import { ZHEFENG_CONFIG } from '../../content/fighters/zhefeng';
 import { ZHIYUAN_CONFIG } from '../../content/fighters/zhiyuan';
 import { createMatchState, getFighterHurtbox, getHitboxWorldRect, getProjectileRect, rectsOverlap, resetForNextRound, stepMatch } from '../combat';
 import { GRAB_END, THROW_IMPACT, VOLLEY_CAST, VOLLEY_RELEASE } from '../finishers';
+import { lightChain } from '../forms';
 import { CONTROL_LAYOUTS, createEmptyInput, InputManager } from '../input';
 import { echoActor, poseIndex } from '../poses';
 import { frameFighters } from '../renderer';
@@ -18,6 +19,7 @@ import {
   type InputSnapshot, type MatchState,
 } from '../types';
 
+const { legacy } = createDuelRosters();
 const forms = FIGHTER_ROSTER.flatMap((config) => [
   { name: config.name, config, burstFrames: 0 },
   { name: `${config.name} (awakened)`, config, burstFrames: BURST_FRAMES },
@@ -67,12 +69,10 @@ function advance(
   return allEvents;
 }
 
-describe('local signature strings', () => {
-  const { trial } = createDuelRosters();
-
-  it.each(trial)('$name can hold one complete string in either stance without spending meter or auto-branching', (config) => {
+describe('default signature strings', () => {
+  it.each(FIGHTER_ROSTER)('$name can hold one complete string in either stance without spending meter or auto-branching', (config) => {
     for (const burstFrames of [0, BURST_FRAMES]) {
-      const state = makeFightingState(config, getFighterById('zhiyuan', trial));
+      const state = makeFightingState(config, getFighterById('zhiyuan'));
       const [actor, target] = state.fighters;
       target.x = actor.x - 34;
       actor.energy = 0;
@@ -92,7 +92,7 @@ describe('local signature strings', () => {
   });
 
   it('cannot jump-cancel the body blow before the uppercut has actually launched the target', () => {
-    const state = makeFightingState(getFighterById('yanwu', trial));
+    const state = makeFightingState(getFighterById('yanwu'));
     const [actor, target] = state.fighters;
     target.x = actor.x + 34;
     advance(state, 1, { up: true, attackPressed: true });
@@ -109,7 +109,7 @@ describe('local signature strings', () => {
   });
 
   it('carries the kick momentum into a slightly late flip at the edge of the opener', () => {
-    const state = makeFightingState(getFighterById('zhiyuan', trial), getFighterById('zhiyuan', trial));
+    const state = makeFightingState(ZHIYUAN_CONFIG, ZHIYUAN_CONFIG);
     const [actor, target] = state.fighters;
     target.x = actor.x + 69;
     for (const [count, input] of [
@@ -127,7 +127,7 @@ describe('local signature strings', () => {
   });
 
   it('breaks a guard with the falling hand, not the shoulder check or light trail', () => {
-    const state = makeFightingState(getFighterById('yaolei', trial));
+    const state = makeFightingState(getFighterById('yaolei'));
     const [actor, target] = state.fighters;
     target.x = actor.x + 34;
     const cues = advance(state, 42, { attackPressed: true, down: true }, { down: true }).map(e => e.sfx);
@@ -138,10 +138,9 @@ describe('local signature strings', () => {
 });
 
 describe('local blade and palm comparison', () => {
-  const rosters = createDuelRosters();
   const current = [ZHEFENG_CONFIG, ZHIYUAN_CONFIG];
-  const trial = current.map(({ id }) => getFighterById(id, rosters.trial));
-  const [blade, palm] = trial;
+  const previous = current.map(({ id }) => getFighterById(id, legacy));
+  const [blade, palm] = current;
   const held = { attack: true, attackPressed: true };
 
   it.each([
@@ -149,12 +148,12 @@ describe('local blade and palm comparison', () => {
     { name: '纸鸢', slot: 1, length: 4, edge: [70, 85] },
   ])('$name finishes one held string at tip range and waits for a fresh press', ({ slot, length, edge }) => {
     for (const awake of [false, true]) {
-      const old = makeFightingState(current[slot], current[1 - slot]);
+      const old = makeFightingState(previous[slot], previous[1 - slot]);
       old.fighters[0].burstFrames = awake ? BURST_FRAMES : 0;
       advance(old, 110, held);
       expect(old.fighters[0].moveSerial).toBe(1);
       for (const side of [-1, 1]) {
-        const state = makeFightingState(trial[slot], trial[1 - slot]);
+        const state = makeFightingState(current[slot], current[1 - slot]);
         const [actor, target] = state.fighters;
         actor.burstFrames = awake ? BURST_FRAMES : 0;
         target.x = actor.x + side * edge[awake ? 1 : 0];
@@ -294,7 +293,7 @@ describe('local blade and palm comparison', () => {
   });
 
   it('holds the first two cuts and launches on the third without stretching the three beats', () => {
-    const trace = (roster: typeof trial) => {
+    const trace = (roster: typeof current) => {
       const state = makeFightingState(roster[0], roster[1]);
       const [actor, target] = state.fighters;
       target.x = actor.x + 231;
@@ -307,7 +306,7 @@ describe('local blade and palm comparison', () => {
       }
       return contacts;
     };
-    const before = trace(current), after = trace(trial);
+    const before = trace(previous), after = trace(current);
     expect(after.map(c => c.grounded)).toEqual([true, true, false]);
     expect(after.map(c => c.frame)).toEqual(before.map(c => c.frame));
     expect(after[0].stop).toBeGreaterThan(before[0].stop);
@@ -415,17 +414,21 @@ describe('BVN 6-button fighting engine', () => {
     p2.x = 434;
     advance(state, 10, { attackPressed: true });
     advance(state, 12, { attackPressed: true });
-    advance(state, 13, { up: true, attackPressed: true });
+    advance(state, 1, { up: true, attackPressed: true });
+    for (let i = 0; i < 32 && (p2.grounded || state.hitstopFrames); i++) advance(state, 1);
     expect(p1.currentMove?.id).toBe('upAttack');
     expect(p2.state).toBe('hurt');
+    expect(p2.grounded).toBe(false);
     advance(state, 1, { jumpPressed: true });
     expect(p1.state).toBe('jump');
-    advance(state, 11, { attackPressed: true });
+    advance(state, config.moves.airAttack.hitboxes[0].startFrame, { attackPressed: true });
     expect(p1.currentMove?.id).toBe('airAttack');
-    expect(p1.comboCount).toBe(4);
+    const hits = config === YANWU_CONFIG ? 5 : 4;
+    expect(p1.comboCount).toBe(hits);
+    advance(state, state.hitstopFrames);
     advance(state, 14, { specialPressed: true });
     expect(p1.currentMove?.id).toBe('airSpecial');
-    expect(p1.comboCount).toBeGreaterThanOrEqual(5);
+    expect(p1.comboCount).toBeGreaterThan(hits);
   });
 
   it('does not grant hit-only branches on a guard or invulnerability', () => {
@@ -467,8 +470,8 @@ describe('BVN 6-button fighting engine', () => {
     expect(f1.vy).toBeLessThan(0);
   });
 
-  it('executes five consecutive normals and knocks down only on the finisher', () => {
-    const state = makeFightingState();
+  it('executes the legacy five-tap string and knocks down only on the finisher', () => {
+    const state = makeFightingState(getFighterById('yanwu', legacy));
     const [p1, p2] = state.fighters;
     p1.x = 400;
     p2.x = 434;
@@ -518,12 +521,15 @@ describe('BVN 6-button fighting engine', () => {
     expect(strike()).toBe('airAttack');
     expect(strike()).toBe('airFollow');
     expect(strike({ down: true })).toBe('airSpike');
-    expect(p1.comboCount).toBe(9);
+    expect(p1.comboCount).toBe(config === YANWU_CONFIG ? 10 : 9);
     expect(p2.state).toBe('knockdown');
   });
 
-  it('resumes the correct normal after a mid-chain insertion instead of looping or restarting', () => {
-    const state = makeFightingState();
+  it.each([
+    { config: YANWU_CONFIG, next: 'light5' },
+    { config: getFighterById('yanwu', legacy), next: 'light4' },
+  ])('resumes at $next after an insertion into the third normal instead of restarting', ({ config, next }) => {
+    const state = makeFightingState(config);
     const [p1, p2] = state.fighters;
     p2.x = p1.x + 34;
     advance(state, 10, { attackPressed: true });
@@ -532,7 +538,7 @@ describe('BVN 6-button fighting engine', () => {
     advance(state, 16, { right: true, attackPressed: true });
     expect(p1.currentMove?.id).toBe('drive');
     advance(state, 11, { right: true, attackPressed: true });
-    expect(p1.currentMove?.id).toBe('light4');
+    expect(p1.currentMove?.id).toBe(next);
     expect(p1.comboCount).toBe(6);
   });
 
@@ -576,7 +582,7 @@ describe('BVN 6-button fighting engine', () => {
         }
         if (route === 'waveRush') expect((p1.x - start) * p1.facing).toBeGreaterThan(60);
         if (route === 'waveRetreat') {
-          expect(second).toHaveLength(2);
+          expect(second).toHaveLength(config === SIHENG_CONFIG && !burstFrames ? 1 : 2);
           expect((p1.x - start) * p1.facing).toBeLessThan(0);
         }
       }
@@ -646,7 +652,8 @@ describe('BVN 6-button fighting engine', () => {
       const action = opening.concat(advance(state, strike.startFrame - actor.stateFrame));
       const contact = echoActor(actor, strike)!;
       expect((start.x - contact.x) * side).toBeGreaterThan(0);
-      expect(action.filter((event) => event.sfx?.endsWith('Hit')).map((event) => event.sfx)).toEqual(['spiralHit', 'echoHit']);
+      expect(action.filter(e => e.sfx === 'spiralHit' || e.sfx === 'spiralFinish').map(e => e.sfx))
+        .toEqual(['spiralHit', 'spiralFinish']);
       expect(target.vx * side).toBeLessThan(0);
       expect(actor.comboCount).toBe(2);
       expect(actor.assistGauge).toBe(MAX_ASSIST_GAUGE);
@@ -658,6 +665,7 @@ describe('BVN 6-button fighting engine', () => {
   });
 
   it.each(forms)('$name chains buffered attacks in both directions with the longest stop on the finisher', ({ config, burstFrames }) => {
+    const length = lightChain(config).length;
     const keyboard = new EventTarget();
     vi.stubGlobal('window', keyboard);
     const input = new InputManager('classic');
@@ -671,23 +679,23 @@ describe('BVN 6-button fighting engine', () => {
         target.x = actor.x + side * 34;
         const stops: number[] = [];
         let press = true;
-        for (let i = 0; i < 100 && stops.length < 5; i++) {
+        for (let i = 0; i < 100 && stops.length < length; i++) {
           keyboard.dispatchEvent(Object.assign(new Event(press ? 'keydown' : 'keyup'), { code: 'KeyJ' }));
           const events = stepMatch(state, [input.pollSlot(0, state.hitstopFrames > 0), createEmptyInput()],
             (slot, key) => input.consumeBuffer(slot, key));
           press = events.some((e) => e.type === 'contact' && e.outcome === 'hit');
           if (!press) continue;
           stops.push(state.hitstopFrames);
-          expect(target.state).toBe(stops.length === 5 ? 'knockdown' : 'hurt');
-          if (stops.length === 5) {
+          expect(target.state).toBe(stops.length === length ? 'knockdown' : 'hurt');
+          if (stops.length === length) {
             const impact = events.filter(e => e.type === 'sfx').map(e => e.sfx);
             expect(impact).toContain(actor.currentMove!.hitboxes[0].sfx);
-            if (config === ZHEFENG_CONFIG) expect(impact).toContain('bladeFinish');
+            if (config === ZHEFENG_CONFIG) expect(impact).toContain(burstFrames ? 'twinCleave' : 'bladeFinish');
             if (config === ZHIYUAN_CONFIG) expect(impact).toContain(burstFrames ? 'palmFinish' : 'kickFinish');
           }
         }
-        expect(actor.comboCount).toBe(5);
-        expect(stops[4]).toBeGreaterThan(Math.max(...stops.slice(0, 4)));
+        expect(actor.comboCount).toBe(length);
+        expect(stops[length - 1]).toBeGreaterThan(Math.max(...stops.slice(0, -1)));
         expect(target.vx * side).toBeGreaterThan(0);
         input.clearAll();
       }
@@ -702,15 +710,15 @@ describe('BVN 6-button fighting engine', () => {
       const state = makeFightingState(ZHEFENG_CONFIG, ZHIYUAN_CONFIG);
       const [actor, target] = state.fighters;
       target.x = actor.x + gap;
-      for (let i = 0; i < 100 && actor.comboCount < 5; i++) {
+      for (let i = 0; i < 100 && actor.comboCount < 3; i++) {
         const link = actor.moveConnected && !state.hitstopFrames && !!actor.currentMove?.nextComboMove;
         advance(state, 1, { attackPressed: i === 0 || link });
       }
-      expect(actor.comboCount).toBe(gap === 93 ? 5 : 0);
+      expect(actor.comboCount).toBe(gap === 93 ? 3 : 0);
     }
   });
 
-  it('sends the roundhouse higher and the driving punch farther at the same five-tap cadence', () => {
+  it('sends the legacy roundhouse higher and the driving punch farther at the same five-tap cadence', () => {
     const finish = (config: typeof YANWU_CONFIG) => {
       const state = makeFightingState(config, ZHIYUAN_CONFIG);
       const [actor, target] = state.fighters;
@@ -725,8 +733,8 @@ describe('BVN 6-button fighting engine', () => {
       advance(state, state.hitstopFrames + 9);
       return { distance: target.x - x, height: GROUND_Y - target.y, damage: actor.comboDamage, sounds };
     };
-    const kick = finish(YANWU_CONFIG);
-    const punch = finish(XINGKAI_CONFIG);
+    const kick = finish(getFighterById('yanwu', legacy));
+    const punch = finish(getFighterById('xingkai', legacy));
     expect(kick.height).toBeGreaterThan(punch.height);
     expect(punch.distance).toBeGreaterThan(kick.distance);
     expect(kick.sounds).toContain('kickFinish');
@@ -764,7 +772,7 @@ describe('BVN 6-button fighting engine', () => {
         if (hp === target.hp) continue;
         contacts.push(i);
         damage.push(hp - target.hp);
-        expect(events.some((e) => e.sfx === (contacts.length === 3 ? 'moonBreak' : 'moonHit'))).toBe(true);
+        expect(events.some((e) => e.sfx === (contacts.length === 3 ? 'moonCrash' : 'moonCut'))).toBe(true);
         expect(target.state).toBe(contacts.length === 3 ? 'knockdown' : 'hurt');
       }
       expect(actor.comboCount).toBe(3);
@@ -790,11 +798,11 @@ describe('BVN 6-button fighting engine', () => {
     const events = advance(state, 130, {}, { right: true, specialPressed: true });
     expect(actor.hp).toBeLessThan(actor.config.maxHp);
     expect(target.hp).toBe(hp);
-    expect(events.some((e) => e.sfx === 'bladeWave' || e.sfx === 'moonBreak')).toBe(false);
+    expect(events.some((e) => e.sfx === 'bladeWave' || e.sfx === 'moonCrash')).toBe(false);
   });
 
-  it('keeps the orb live across running steps, with a shorter reach for the follow-up kick', () => {
-    for (const [gap, hits] of [[130, 2], [168, 1], [195, 0]]) {
+  it('keeps the orb live across running steps and confirms the follow-up at the edge of its reach', () => {
+    for (const [gap, hits] of [[130, 2], [171, 2], [172, 0]]) {
       const state = makeFightingState(ZHIYUAN_CONFIG, ZHEFENG_CONFIG);
       const [actor, target] = state.fighters;
       const origin = actor.x;
@@ -804,7 +812,7 @@ describe('BVN 6-button fighting engine', () => {
       expect(events.map((e) => e.sfx)).toEqual(['spiralCharge']);
       const end = actor.currentMove!.hitboxes[0].endFrame;
       for (let i = 0; i < 25 && actor.stateFrame < end; i++) events.push(...advance(state, 1));
-      expect(actor.x - origin).toBeCloseTo(gap === 130 ? 104 : 112);
+      expect(actor.x - origin).toBeCloseTo(gap === 130 ? 86 : 113.472);
       expect(events.filter((e) => e.sfx === 'spiralHit')).toHaveLength(hits ? 1 : 0);
       expect(state.projectiles).toHaveLength(0);
       advance(state, 35);
@@ -1055,7 +1063,7 @@ describe('BVN 6-button fighting engine', () => {
     advance(state, 1, { down: true, superPressed: true });
     advance(state, state.superCutIn.framesLeft + VOLLEY_CAST - 1);
     const first = state.projectiles[0];
-    advance(state, 5, {}, { attackPressed: true });
+    advance(state, target.config.moves.light1.hitboxes[0].startFrame, {}, { attackPressed: true });
     expect(caster.state).toBe('hurt');
     expect(state.projectiles).toContain(first);
     const released = state.projectiles.length;
@@ -1116,8 +1124,9 @@ describe('BVN 6-button fighting engine', () => {
       target.x = actor.x + (left ? -34 : 34);
       advance(state, 9, { attackPressed: true });
       advance(state, 10, { attackPressed: true });
-      const events = advance(state, 31, { specialPressed: true, left, right: !left });
-      expect(events.filter((event) => event.sfx === 'echoHit')).toHaveLength(1);
+      const events = advance(state, 32, { specialPressed: true, left, right: !left });
+      expect(events.filter((event) => event.sfx === 'spiralFinish')).toHaveLength(1);
+      advance(state, state.hitstopFrames);
       advance(state, 12, { attackPressed: true, up: true });
       expect(actor.comboCount).toBe(5);
       expect(target.grounded).toBe(false);
@@ -1131,7 +1140,7 @@ describe('BVN 6-button fighting engine', () => {
       target.x = actor.x + 56;
       actor.burstFrames = burst;
       advance(state, 1, { right: true, specialPressed: true });
-      for (let i = 0; i < 35 && (state.hitstopFrames || actor.stateFrame < actor.currentMove!.launcherCancelFrame!); i++) advance(state, 1);
+      for (let i = 0; i < 60 && (state.hitstopFrames || actor.stateFrame < actor.currentMove!.launcherCancelFrame!); i++) advance(state, 1);
       const count = actor.comboCount;
       expect(count).toBe(config === ZHEFENG_CONFIG && !burst ? 1 : 2);
       advance(state, 12, { attackPressed: true, up: true });
@@ -1141,16 +1150,18 @@ describe('BVN 6-button fighting engine', () => {
   });
 
   it.each([YANWU_CONFIG, XINGKAI_CONFIG])('$name carries the rush into a launcher even at midrange', (config) => {
-    const state = makeFightingState(config);
-    const [p1, p2] = state.fighters;
-    p2.x = p1.x + 104;
-    advance(state, 11, { specialPressed: true });
-    advance(state, 1, { right: true, specialPressed: true });
-    for (let i = 0; i < 30 && (!p1.moveConnected || state.hitstopFrames || p1.stateFrame < 6); i++) advance(state, 1);
-    expect(p1.comboCount).toBe(2);
-    advance(state, 13, { up: true, attackPressed: true });
-    expect(p1.comboCount).toBe(3);
-    expect(p2.grounded).toBe(false);
+    for (const side of [-1, 1]) {
+      const state = makeFightingState(config);
+      const [p1, p2] = state.fighters;
+      p2.x = p1.x + side * 104;
+      advance(state, 11, { specialPressed: true });
+      advance(state, 1, { right: side > 0, left: side < 0, specialPressed: true });
+      for (let i = 0; i < 30 && (!p1.moveConnected || state.hitstopFrames || p1.stateFrame < 6); i++) advance(state, 1);
+      expect(p1.comboCount).toBe(2);
+      advance(state, 14, { up: true, attackPressed: true });
+      expect(p1.comboCount).toBe(config === YANWU_CONFIG ? 4 : 3);
+      expect(p2.grounded).toBe(false);
+    }
   });
 
   it('reduces damage on S-block and breaks guard on S+J heavy guard-break attack', () => {

@@ -178,7 +178,7 @@ export class PracticeReview {
     const awake = form.value === 'awake';
     const moves = fighterForm(config, awake).moves;
     const chain = lightChain(config);
-    const previous = move.value || 'light5';
+    const previous = move.value || (config.trial ? 'signature' : 'light5');
     const k = controlKeys(this.layout, 0);
     move.replaceChildren();
     const group = (label: string) => {

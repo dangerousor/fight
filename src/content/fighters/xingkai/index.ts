@@ -186,5 +186,5 @@ const createXingkai = (trial: boolean) => fighter({
   },
 }, pegasus(trial), sagittarius(trial), '射手座黄金圣衣', '展翼换步，满弦发射黄金箭', staging);
 
-export const XINGKAI_CONFIG = createXingkai(false);
-export const XINGKAI = { config: XINGKAI_CONFIG, createTrial: () => createXingkai(true), art, sounds };
+export const XINGKAI_CONFIG = createXingkai(true);
+export const XINGKAI = { config: XINGKAI_CONFIG, createLegacy: () => createXingkai(false), art, sounds };

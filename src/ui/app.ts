@@ -59,8 +59,8 @@ export class FightGameApp {
   private aiDifficulty: AiDifficulty = 'normal';
   private readonly duel = import.meta.env.DEV && new URLSearchParams(location.search).get('duel') === '1'
     ? createDuelRosters() : undefined;
-  private roster = this.duel && new URLSearchParams(location.search).get('trial') === '1' ? this.duel.trial : FIGHTER_ROSTER;
-  private practiceStart?: 'normal' | 'awakened' = this.roster === this.duel?.trial ? 'normal' : undefined;
+  private roster = this.duel && new URLSearchParams(location.search).get('trial') !== '1' ? this.duel.legacy : FIGHTER_ROSTER;
+  private practiceStart?: 'normal' | 'awakened' = this.roster === this.duel?.current ? 'normal' : undefined;
   private p1FighterId = this.duel ? 'zhefeng' : this.roster[0].id;
   private p2FighterId = this.duel ? 'zhiyuan' : this.roster[1].id;
   private p1AssistId = ASSIST_ROSTER[0].id;
@@ -237,7 +237,7 @@ export class FightGameApp {
       this.startBattle();
     };
     bar.querySelector<HTMLButtonElement>('[data-switch]')!.onclick = () => {
-      this.roster = this.roster === duel.trial ? duel.current : duel.trial;
+      this.roster = this.roster === duel.current ? duel.legacy : duel.current;
       this.startBattle();
     };
     this.canvas.parentElement!.before(bar);
@@ -322,7 +322,7 @@ export class FightGameApp {
     const bar = this.duelBar;
     if (bar && this.duel) {
       bar.hidden = !!this.review || this.screen !== 'battle';
-      const trial = this.roster === this.duel.trial;
+      const current = this.roster === this.duel.current;
       const practice = this.selectedMode === 'training';
       const fighter = getFighterById(this.p1FighterId, this.roster);
       const awake = !!this.match?.fighters[0].burstFrames;
@@ -330,14 +330,14 @@ export class FightGameApp {
       const hint = fighter.trial
         ? `按住 ${k.attack} 打 ${lightChain(fighter).length} 段　招牌 ${signatureCommand(k, fighter.trial)}`
         : `连按 ${k.attack} 打 5 段　${awake ? '觉醒中，必杀一格' : `满气 ${k.attack}+${k.jump} 爆气`}`;
-      this.root.querySelector('.brand-badge')!.textContent = trial ? '试打版' : '现版';
+      this.root.querySelector('.brand-badge')!.textContent = current ? '新版' : '旧版';
       bar.querySelector('[data-match]')!.textContent = `${practice ? '练习' : '双人'}　1P ${fighter.name} · ${awake ? '觉醒' : '常态'}`;
       bar.querySelector('[data-hint]')!.textContent = hint;
-      bar.querySelector<HTMLButtonElement>('[data-signature]')!.hidden = !practice || !trial;
+      bar.querySelector<HTMLButtonElement>('[data-signature]')!.hidden = !practice || !current;
       bar.querySelector<HTMLButtonElement>('[data-normal]')!.hidden = !practice;
       bar.querySelector<HTMLButtonElement>('[data-awake]')!.hidden = !practice;
       bar.querySelector('[data-mode]')!.textContent = practice ? '本地双人' : '自由练习';
-      bar.querySelector('[data-switch]')!.textContent = `切到${trial ? '现版' : '试打版'}并重开`;
+      bar.querySelector('[data-switch]')!.textContent = `切到${current ? '旧版' : '新版'}并重开`;
     }
 
     this.keyGuideBar.innerHTML = `
@@ -383,7 +383,7 @@ export class FightGameApp {
       <div class="title-hero">
         <div class="title-sub">16-BIT PIXEL ANIME FIGHTER ENGINE</div>
         <h1 class="title-logo">星炎乱斗</h1>
-        <p class="title-tagline">五段连打 · 换边追击 · 方向派生 · 双超必杀</p>
+        <p class="title-tagline">按住连打 · 招牌连段 · 换边追击 · 双超必杀</p>
       </div>
 
       <div class="mode-grid">
@@ -400,7 +400,7 @@ export class FightGameApp {
         <button class="mode-card" data-mode="training" type="button">
           <span class="mode-card-tag">FREE PRACTICE</span>
           <span class="mode-card-title">自由练习场</span>
-          <span class="mode-card-desc">满气开局，自动回气回血。打开出招表练习地面、空中和援护连段。</span>
+          <span class="mode-card-desc">满气开局，自动回气回血。点「逐帧查看」可点播七人的招牌连段。</span>
         </button>
       </div>
 
@@ -743,7 +743,7 @@ export class FightGameApp {
 
         <div class="move-basics">
           <strong>＋ 同时按，› 依次按。</strong>前是朝向对手，换边后反过来。${layout === 'classic' ? 'N1 至 N6 指小键盘。' : ''}<br>
-          ${this.roster === this.duel?.trial ? '按住攻击只打一套，松开再按可起新招。收尾前' : '普攻前四段'}命中后可插入前攻、后攻各一次，松开方向继续普攻。先单按技能，松开后马上按方向＋技能补招。下接前不必搓斜向。<br>
+          ${this.roster === FIGHTER_ROSTER ? '按住攻击只打一套，招牌连段需手动接招。收尾前' : '普攻前四段'}命中后可插入前攻、后攻各一次，松开方向继续普攻。先单按技能，松开后马上按方向＋技能补招。下接前不必搓斜向。<br>
           上方援护独立三格：主动叫人扣两格，受击或格挡硬直中解围扣三格；使用后停回两秒。耐力 ≥ 55 可瞬步替身。F1 显示判定框。<br>
           <strong>地面满三格时，攻击＋跳跃爆气。</strong>觉醒后整套换招，所有必杀每次一格，可重复使用，不改变觉醒剩余时间。
         </div>

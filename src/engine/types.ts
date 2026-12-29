@@ -510,7 +510,7 @@ export interface FighterForm {
 
 export interface FighterConfig extends FighterForm {
   id: string;
-  /** A held string and a manually played route, both using real moves in either form. */
+  /** Held string and manual route. Absent only in the legacy comparison roster. */
   trial?: {
     combo: readonly ['light1', 'light2', ...LightId[], 'light5'];
     signature: readonly ['light1', 'light2', SignatureStep, ...SignatureStep[]];

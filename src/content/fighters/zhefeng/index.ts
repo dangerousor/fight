@@ -191,5 +191,5 @@ export const createZhefeng = (trial: boolean) => fighter({
     accent: '#ae2725', auraPrimary: ember, auraSecondary: '#fff6ca' },
 }, longBlade(trial), paired(trial), '真·斩月', '换上交叉白带与双刀，解锁月牙十字冲', staging);
 
-export const ZHEFENG_CONFIG = createZhefeng(false);
-export const ZHEFENG = { config: ZHEFENG_CONFIG, createTrial: () => createZhefeng(true), art, sounds };
+export const ZHEFENG_CONFIG = createZhefeng(true);
+export const ZHEFENG = { config: ZHEFENG_CONFIG, createLegacy: () => createZhefeng(false), art, sounds };

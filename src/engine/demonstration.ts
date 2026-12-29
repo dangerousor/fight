@@ -81,7 +81,7 @@ export function demonstrate(live: MatchState, config: FighterConfig, awake: bool
     throw failed('未能通过实际输入打出这一招。');
   }
   if (id === 'signature') {
-    if (!config.trial) throw failed('招牌连段仅在试打版开放。');
+    if (!config.trial) throw failed('旧版没有招牌连段，请切换到新版。');
     for (const next of config.trial.signature.slice(1)) {
       while (state.hitstopFrames || (actor.currentMove && signatureFollow(actor) !== next)) tick();
       if (!actor.currentMove && actor.state !== 'jump') throw failed('前段未命中或错过接招窗口。');

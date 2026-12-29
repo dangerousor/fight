@@ -176,5 +176,5 @@ const createYanwu = (trial: boolean) => fighter({
   burstPalette: { ...paletteP1, hair: '#ffce19', hairHighlight: '#fffca7', outfitSecondary: '#284875', auraPrimary: gold },
 }, base(trial), saiyan(trial), '超级赛亚人', '战损金发，连续气功弹与瞬移追击', staging);
 
-export const YANWU_CONFIG = createYanwu(false);
-export const YANWU = { config: YANWU_CONFIG, createTrial: () => createYanwu(true), art, sounds };
+export const YANWU_CONFIG = createYanwu(true);
+export const YANWU = { config: YANWU_CONFIG, createLegacy: () => createYanwu(false), art, sounds };

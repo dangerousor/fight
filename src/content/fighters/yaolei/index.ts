@@ -140,5 +140,5 @@ const createYaolei = (trial: boolean) => fighter({
   },
 }, classic(trial), shin(trial), '新·奥特曼', '游戏内版本切换，改用飞行冲击和多方向光轮', staging);
 
-export const YAOLEI_CONFIG = createYaolei(false);
-export const YAOLEI = { config: YAOLEI_CONFIG, createTrial: () => createYaolei(true), art, sounds };
+export const YAOLEI_CONFIG = createYaolei(true);
+export const YAOLEI = { config: YAOLEI_CONFIG, createLegacy: () => createYaolei(false), art, sounds };
