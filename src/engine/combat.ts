@@ -1,7 +1,7 @@
 import { BLINK_FRAME, CORE_IMPACT, GRAB_END, THROW_IMPACT, skyCore, spiralPose, volleyArc, volleyPoint } from './finishers';
 import { awakenedPose, fighterForm, followFrame, nextMove, requiredEnergy } from './forms';
 import { getInputDirection, trackMotion } from './input';
-import { echoActor } from './poses';
+import { contactLine, echoActor, poseIndex } from './poses';
 import {
   ASSIST_PER_BAR,
   ENERGY_PER_BAR,
@@ -192,19 +192,36 @@ export function getHitboxWorldRect(f: FighterRuntime, hb: HitboxSpec): Rect & { 
   const origin = echo ?? (hb.anchor === 'skyCore' ? skyCore(f) : hb.anchor === 'target' ? f.target : f);
   if (!origin) throw new Error(`${f.currentMove?.displayName}: missing target for ${hb.id}`);
   const facing = echo?.facing ?? f.facing;
+  if (hb.stroke) {
+    const { radius } = hb.stroke;
+    let { from, to } = hb.stroke;
+    let swingAngle: number | undefined;
+    const track = f.currentMove?.track;
+    if (track && !hb.echo && f.stateFrame >= hb.startFrame && f.stateFrame <= hb.endFrame) {
+      const index = poseIndex(track, f.stateFrame);
+      const pose = track[index][1];
+      if (pose.sweep) {
+        [from, to] = contactLine(pose, pose.sweep);
+        const [, previous] = contactLine(track[index - 1][1], pose.sweep);
+        swingAngle = Math.atan2(to[1] - previous[1], to[0] - previous[0]);
+      }
+    }
+    const world = ([x, y]: Joint): Joint => [origin.x + facing * x, origin.y + y];
+    const a = world(from), b = world(to);
+    return {
+      x: Math.min(a[0], b[0]) - radius, y: Math.min(a[1], b[1]) - radius,
+      w: Math.abs(a[0] - b[0]) + 2 * radius, h: Math.abs(a[1] - b[1]) + 2 * radius,
+      stroke: { from: a, to: b, radius, swingAngle },
+    };
+  }
   const cx = origin.x + facing * hb.offsetX;
   const cy = origin.y + hb.offsetY;
-  const box: Rect & { stroke?: StrikeStroke } = {
+  return {
     x: cx - hb.width / 2,
     y: cy - hb.height / 2,
     w: hb.width,
     h: hb.height,
   };
-  if (hb.stroke) {
-    const world = ([x, y]: Joint): Joint => [origin.x + facing * x, origin.y + y];
-    box.stroke = { from: world(hb.stroke.from), to: world(hb.stroke.to), radius: hb.stroke.radius };
-  }
-  return box;
 }
 
 // A diagonal weapon can miss even when the corner of its bounds overlaps.
@@ -1246,6 +1263,7 @@ function applyHitToDefender(
     energyGainAttacker: number;
     energyGainDefender: number;
     attackDir: Facing;
+    swingAngle?: number;
     impactX: number;
     impactY: number;
     launches?: boolean;
@@ -1356,7 +1374,7 @@ function applyHitToDefender(
 
   state.hitstopFrames = Math.max(state.hitstopFrames, params.hitstop);
   const impact = params.impact;
-  const physical = impact === 'palmSpark' || impact === 'edgeSpark';
+  const physical = impact === 'palmSpark' || impact === 'edgeSpark' || impact === 'bladeCut';
   const strength = physical ? Math.min(6, (params.hitstop - 3) * 0.75)
     : impact ? Math.min(6, params.hitstop * 0.57) : params.damage >= 40 ? 6 : params.damage >= 24 ? 3.5 : 2;
   if (strength > 0) addShake(state, physical ? 6 : Math.max(4, params.hitstop + 2), strength);
@@ -1379,7 +1397,7 @@ function applyHitToDefender(
         projectileBox: params.projectileBox,
         rising: params.knockbackY < 0 && !knockdown,
         ...(physical && {
-          strikeAngle: Math.atan2(params.knockbackY, Math.abs(params.knockbackX)),
+          strikeAngle: params.swingAngle ?? Math.atan2(params.knockbackY, Math.abs(params.knockbackX)),
           high: defender.y - params.impactY > 21,
         }),
       },
@@ -1435,6 +1453,7 @@ function resolveMeleeCollisions(state: MatchState, events: CombatEvent[]): void 
             energyGainAttacker: hb.energyGainAttacker,
             energyGainDefender: hb.energyGainDefender,
             attackDir: dir,
+            swingAngle: hitRect.stroke?.swingAngle,
             impactX: contact?.[0] ?? clamp(defender.x - dir * 8, hitRect.x, hitRect.x + hitRect.w),
             impactY: contact?.[1] ?? clamp(hitRect.y + hitRect.h / 2, hurtRect.y, hurtRect.y + hurtRect.h),
             launches: hb.launches,

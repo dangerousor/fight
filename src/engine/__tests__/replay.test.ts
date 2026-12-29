@@ -22,6 +22,29 @@ function serialize(state: MatchState) {
 }
 
 describe('practice recordings', () => {
+  it('replays the crossing cut after awakening expires mid-swing without creating a second impact', () => {
+    const { trial: [blade, palm] } = createDuelRosters();
+    const state = practice(blade, palm);
+    const [actor, target] = state.fighters;
+    target.x = actor.x + 34;
+    const tape = new PracticeTape();
+    actor.burstFrames = 16;
+    const cuts: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const pair: [InputSnapshot, InputSnapshot] = [{ ...createEmptyInput(), attack: true, attackPressed: !i }, createEmptyInput()];
+      const events = stepMatch(state, pair);
+      tape.record(state, pair, events);
+      if (events.some(e => e.sfx === 'twinCleave')) cuts.push(tape.last);
+    }
+    expect(cuts).toHaveLength(1);
+    const hit = tape.restore(cuts[0]);
+    expect(hit.fighters[0].burstFrames).toBe(0);
+    expect(hit.fighters[0].currentMove).toBe(blade.awakened.moves.light5);
+    expect(hit.vfx.filter(v => v.kind === 'bladeCut' && v.frame === 1)).toHaveLength(1);
+    expect(tape.restore(cuts[0] + 3).fighters[1].hp).toBe(hit.fighters[1].hp);
+    expect(serialize(tape.restore(tape.last))).toEqual(serialize(state));
+  });
+
   it('keeps the trial kit and held attack when rewinding across the finisher and replaying a different clip', () => {
     const { trial: [blade, palm] } = createDuelRosters();
     const state = practice(palm, blade);

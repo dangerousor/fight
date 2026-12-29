@@ -107,6 +107,8 @@ export type SfxId =
   | 'shortSwing'
   | 'bladeHit'
   | 'bladeFinish'
+  | 'returnSlice'
+  | 'twinCleave'
   | 'shortHit'
   | 'bladeWave'
   | 'bladeGather'
@@ -245,6 +247,8 @@ export interface FighterPose {
   gesture?: 'palm' | 'spacium' | 'bow' | 'loose' | 'point' | 'flick' | 'uncover' | 'domain' | 'wings';
   edge?: Joint;
   shortEdge?: Joint;
+  /** Successive poses of one blade sweep. Only the marked strike starts contact. */
+  sweep?: 'edge' | 'shortEdge';
   sheathed?: boolean;
   weapon?: { kind: 'kunai' | 'staff'; tip: Joint; offTip?: Joint };
   chakra?: { kind: 'rasengan' | ShurikenKind; center: Joint; radius: number };
@@ -280,6 +284,8 @@ export interface StrikeStroke {
   from: Joint;
   to: Joint;
   radius: number;
+  /** Local direction of travel, distinct from the orientation of the blade. */
+  swingAngle?: number;
 }
 
 export interface HitboxSpec {
@@ -372,6 +378,7 @@ export interface ProjectileSpawnSpec {
 
 export type ImpactKind =
   | 'edgeSpark'
+  | 'bladeCut'
   | 'palmSpark'
   | 'kiBurst'
   | 'comet'

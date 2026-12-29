@@ -15,8 +15,8 @@ const paletteP1: FighterPalette = {
 };
 
 const longBlade = (trial: boolean, moons = trial ? trialMoonFrames : blackMoonFrames) => form('normal', trial ? trialBlade(false) : heavyBlade, {
-  name: '斩月', tip: trial ? '探刀、反挑，压身重劈' : '拔刀探刺、横扫、反挑，低位截腰后举刀重劈', reach: 56, stride: -0.5, power: 36,
-  lights: ['探锋', trial ? '反挑' : '截膝', '背刃挑', '拦腰刺', '断脊'], color: steel,
+  name: '斩月', tip: trial ? '踏步斜斩，转腰回扫，举刀重劈' : '拔刀探刺、横扫、反挑，低位截腰后举刀重劈', reach: 56, stride: -0.5, power: 36,
+  lights: [trial ? '踏步斜斩' : '探锋', trial ? '转身回扫' : '截膝', '背刃挑', '拦腰刺', trial ? '落刃重劈' : '断脊'], color: steel,
   routes: {
     waveRise: skill('月牙·上弦', '反挑，月牙斜上飞出', 23, {
       projectiles: [shot('bladeWave', steel, 4, 7, 46, { vy: -3, height: 29, knockbackY: -8, launches: true })],
@@ -106,8 +106,8 @@ const longBlade = (trial: boolean, moons = trial ? trialMoonFrames : blackMoonFr
 });
 
 const paired = (trial: boolean) => form('awakened', trial ? trialBlade(true) : splitBlade, {
-  name: '双斩月', tip: trial ? '长刃踏进、短刃回切，双刃合势击飞' : '短刃截击、长刃削腿，错手回切后双刃合势', reach: 41, stride: 1.6, power: 30,
-  lights: [trial ? '踏锋' : '探短', trial ? '错切' : '削胫', '折腕', '回锋', '断流'], color: ember,
+  name: '双斩月', tip: trial ? '长刀掠斩，短刀回切，双刃交剪击飞' : '短刃截击、长刃削腿，错手回切后双刃合势', reach: 41, stride: 1.6, power: 30,
+  lights: [trial ? '长刀掠斩' : '探短', trial ? '短刀回切' : '削胫', '折腕', '回锋', trial ? '双刃交剪' : '断流'], color: ember,
   routes: {
     waveRise: skill('双刀·升月', '长刃向上切出月牙', 23, {
       projectiles: [shot('bladeWave', ember, 4, 10, 47, { vy: -3, height: 31, knockbackY: -8, launches: true })],

@@ -9,13 +9,15 @@ function along([x, y]: Joint, degrees: number, length: number): Joint {
   return [x + Math.cos(angle) * length, y + Math.sin(angle) * length];
 }
 
-// With a single sword the second grip is always seven units down the hilt.
+// A waist-level cut uses a projected tip as the blade turns towards the viewer.
+// Keep the second grip seven units down the hilt in either projection.
 function sword(hip: Joint, shoulder: Joint, frontFoot: Joint, backFoot: Joint, hand: Joint,
-  angle: number, wind: number, short?: readonly [Joint, number]): FighterPose {
+  direction: number | Joint, wind: number, short?: readonly [Joint, number]): FighterPose {
+  const angle = typeof direction === 'number' ? direction : Math.atan2(direction[1] - hand[1], direction[0] - hand[0]) * 180 / Math.PI;
   return {
     hip, shoulder, frontFoot, backFoot, hand, wind,
     offHand: short?.[0] ?? along(hand, angle, -7),
-    edge: along(hand, angle, short ? 37 : 47),
+    edge: typeof direction === 'number' ? along(hand, angle, short ? 37 : 47) : direction,
     shortEdge: short && along(short[0], short[1], 21),
   };
 }
@@ -232,6 +234,80 @@ export const splitBlade: Choreography = {
 // Shorter turns leave room for the impact holds without stretching the three cuts.
 export const trialMoonFrames = [13, 37, 80] as const;
 
+function swing(pose: FighterPose, elbow: Joint, sweep: FighterPose['sweep'] = 'edge'): FighterPose {
+  return { ...pose, elbow, sweep };
+}
+
+type ThreeCuts = Pick<Choreography['actions'], 'light1' | 'light2' | 'light5'>;
+
+// A buffered attack can replace the contact pose as soon as hitstop ends.
+// Carry the previous cut through the opening keys of the next one.
+const lowExit = swing(sword([8, -12], [17, -22], [22, -1], [-19, -3], [24, -27], 32, 20), [15, -17]);
+const beltTurn: FighterPose = { ...sword([3, -17], [1, -31], [18, -1], [-13, -3], [7, -24], [24, -21], 12), elbow: [-5, -19] };
+const reverseGrip: FighterPose = { ...sword([0, -18], [-4, -32], [16, -1], [-14, -1], [-1, -26], [-21, -26], -5), elbow: [8, -20] };
+const backSwing = sword([-2, -18], [-6, -32], [16, -1], [-14, -1], [-10, -28], -173, -12);
+const singleCuts: ThreeCuts = {
+  light1: [
+    [1, sword([-6, -16], [-8, -30], [10, -6], [-16, -1], [-13, -37], -144, -4)],
+    [3, swing(sword([-2, -18], [-4, -33], [14, -7], [-16, -1], [-1, -42], -103, 3), [-13, -37])],
+    [4, swing(sword([1, -19], [5, -33], [18, -4], [-18, -1], [16, -44], -59, 9), [2, -44])],
+    [5, swing(sword([5, -17], [11, -30], [21, -1], [-19, -1], [24, -38], -21, 14), [11, -39])],
+    [6, swing(sword([7, -15], [13, -28], [22, -1], [-19, -2], [26, -31], 17, 18), [18, -21]), 'edge'],
+    [8, lowExit], [9, sink], [12, drag], [15, guard],
+  ],
+  light2: [
+    [1, lowExit],
+    [2, sword([5, -12], [10, -23], [19, -1], [-17, -2], [9, -15], [26, -7], 7)],
+    [3, sword([-2, -13], [-3, -26], [15, -4], [-14, -1], [-7, -16], [-32, -9], -3)],
+    [4, sword([-6, -14], [-11, -26], [15, -5], [-14, -1], [-12, -22], -178, -9)],
+    [5, swing(sword([-4, -14], [-7, -27], [17, -4], [-16, -1], [-3, -22], [-32, -13], -5), [-14, -19])],
+    [6, swing(sword([1, -15], [5, -28], [20, -1], [-17, -1], [6, -23], [21, -13], 6), [-5, -17])],
+    [7, swing(sword([6, -16], [12, -30], [21, -1], [-16, -3], [17, -26], [58, -27], 15), [7, -18]), 'edge'],
+    [8, swing(sword([5, -17], [7, -31], [20, -1], [-15, -4], [15, -25], [48, -23], 17), [3, -18])],
+    [9, beltTurn], [10, reverseGrip], [11, backSwing], [14, unsheathe], [17, parry], [20, guard],
+  ],
+  light5: [
+    [1, beltTurn], [2, reverseGrip], [3, backSwing], [4, heave],
+    [6, swing(sword([-3, -20], [-5, -35], [14, -8], [-14, -1], [-7, -51], -110, -3), [-15, -42])],
+    [7, swing(sword([0, -21], [1, -37], [17, -5], [-16, -1], [5, -53], -82, 5), [-8, -46])],
+    [8, swing(sword([3, -19], [8, -34], [21, -2], [-18, -1], [17, -49], -47, 12), [5, -43])],
+    [9, swing(sword([5, -17], [13, -30], [23, -1], [-18, -1], [25, -42], -6, 18), [13, -36])],
+    [10, swing(cleaveDown, [22, -23]), 'edge'],
+    [12, swing(sword([9, -11], [15, -20], [24, -1], [-18, -4], [21, -20], 23, 22), [16, -11])],
+    [14, swing(sword([8, -9], [13, -16], [24, -1], [-18, -4], [18, -10], 9, 17), [12, -10])],
+    [16, grounded], [21, skid], [26, guard],
+  ],
+};
+
+const twinLow = swing(sword([7, -12], [16, -21], [22, -1], [-19, -4], [22, -20], 17, 18, [[1, -32], -156]), [17, -13]);
+const shortExit = swing(sword([4, -13], [7, -25], [18, -1], [-16, -3], [-10, -22], -164, 15, [[21, -19], 39]), [-4, -17], 'shortEdge');
+const twinCuts: ThreeCuts = {
+  light1: [
+    [1, sword([-5, -16], [-8, -30], [12, -7], [-14, -1], [-11, -42], -139, -6, [[9, -28], -28])],
+    [2, swing(sword([0, -17], [5, -29], [19, -4], [-17, -1], [12, -44], -78, 8, [[13, -17], 17]), [1, -39])],
+    [3, swing(returnCut, [19, -15]), 'edge'], [4, twinLow], [6, rake], [10, coil], [13, prowl],
+  ],
+  light2: [
+    [1, twinLow],
+    [2, swing(sword([1, -14], [6, -26], [16, -6], [-13, -1], [10, -14], 12, 4, [[1, -39], -123]), [2, -19], 'shortEdge')],
+    [3, swing(sword([-2, -16], [-3, -29], [15, -4], [-15, -1], [-4, -17], -175, -5, [[11, -42], -76]), [-11, -23], 'shortEdge')],
+    [4, swing(sword([1, -17], [6, -30], [18, -2], [-16, -1], [-9, -21], -159, 5, [[21, -36], -32]), [-4, -25], 'shortEdge')],
+    [5, swing(sword([5, -15], [12, -27], [20, -1], [-17, -2], [-8, -25], -151, 14, [[24, -27], 14]), [0, -19], 'shortEdge'), 'shortEdge'],
+    [6, shortExit], [8, low], [12, turn], [15, close],
+  ],
+  light5: [
+    [1, shortExit],
+    [2, sword([-4, -14], [-6, -27], [14, -6], [-13, -1], [-12, -35], -149, -5, [[11, -15], 24])],
+    [3, swing(sword([-3, -17], [-5, -31], [15, -6], [-14, -1], [-9, -45], -111, -4, [[13, -12], 12]), [-16, -36])],
+    [4, swing(sword([1, -19], [3, -34], [18, -3], [-17, -1], [6, -49], -77, 5, [[17, -13], -8]), [-2, -41])],
+    [5, swing(sword([4, -18], [9, -32], [21, -1], [-17, -1], [18, -45], -43, 12, [[20, -12], -23]), [9, -40])],
+    [6, swing(sword([6, -16], [14, -29], [22, -1], [-18, -1], [24, -39], -12, 16, [[23, -14], -41]), [15, -33])],
+    [7, swing(sword([8, -14], [16, -24], [22, -1], [-18, -3], [33, -33], 28, 20, [[27, -16], -49]), [22, -31]), 'edge'],
+    [9, swing(sword([7, -13], [15, -23], [22, -1], [-18, -4], [24, -22], 33, 21, [[21, -33], -65]), [18, -16])],
+    [11, rake], [15, scissor], [20, coil], [24, open],
+  ],
+};
+
 export function trialBlade(awake: boolean): Choreography {
   const base = awake ? splitBlade : heavyBlade;
   const [first, second, last] = trialMoonFrames;
@@ -242,17 +318,17 @@ export function trialBlade(awake: boolean): Choreography {
     awake ? [[8, -24], 12] : undefined));
   return {
     ...base,
-    comboStops: awake ? [3, 5, 2, 5, 13] : [4, 6, 6, 3, 15],
+    comboStops: awake ? [3, 5, 2, 5, 15] : [5, 6, 6, 3, 18],
     beats: [
       awake
-        ? { steps: [step(1, 11), step(3, 7), step(4, 0)], push: 1.7, link: 1 }
+        ? { steps: [step(1, 11), step(3, 7), step(4, 0)], push: 1.7 }
         : { steps: [step(3, 3.6), step(5, 0.3)], push: 2.3 },
       awake
         ? { steps: [step(1, 9), step(3, 10), step(5, 0)], push: 2, link: 1 }
-        : { steps: [step(1, 6), step(4, 8), step(7, 0.4)], push: 2.8 },
+        : { steps: [step(1, 6), step(4, 8), step(7, 0.4)], push: 2.8, sound: 'returnSlice' },
       base.beats[2], base.beats[3],
       awake
-        ? { steps: [step(1, 2), step(4, 8), step(7, 0)], push: 10.2, lift: -6.5 }
+        ? { steps: [step(1, 2), step(4, 8), step(7, 0)], push: 10.2, lift: -6.5, sound: 'twinCleave' }
         : { steps: [step(1, 0), step(5, 6), step(8, 5), step(10, 0)], push: 9.1, lift: -6.2 },
     ],
     stances: {
@@ -262,16 +338,7 @@ export function trialBlade(awake: boolean): Choreography {
     },
     actions: {
       ...base.actions,
-      light1: awake
-        ? [[1, close], [3, returnCut, 'edge'], [6, high], [10, prowl]]
-        : [[1, unsheathe], [3, settle], [5, thrust, 'edge'], [9, sink], [13, guard]],
-      light2: awake
-        ? [[1, high], [3, coil], [5, catchStep, 'shortEdge'], [9, hookUp], [14, close]]
-        : [[1, sink], [4, coilLow], [7, arcUp, 'edge'], [11, finish], [17, guard]],
-      light5: awake
-        ? [[1, hookUp], [3, split], [5, stream], [7, twinFinish, 'edge'], [12, rake], [18, coil], [23, open]]
-        : [[1, finish], [4, heave], [7, stepIn], [9, crest], [10, cleaveDown, 'edge'], [15, grounded],
-          [20, skid], [26, guard]],
+      ...(awake ? twinCuts : singleCuts),
       specialNeutral: awake ? base.actions.specialNeutral : [
         [1, load], [4, cock], [7, stepIn], [9, crest], [10, chop, 'edge'], [15, sink], [22, drag], [26, guard],
       ],

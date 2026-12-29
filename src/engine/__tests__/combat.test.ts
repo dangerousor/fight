@@ -153,6 +153,49 @@ describe('local two-fighter comparison', () => {
     }
   });
 
+  it('only hits where the blade is now when invulnerability ends during the follow-through', () => {
+    for (const side of [-1, 1]) for (const gap of [84, 90]) {
+      const state = makeFightingState(blade, palm);
+      const [actor, target] = state.fighters;
+      const cut = blade.moves.light1.hitboxes[0];
+      target.x = actor.x + side * gap;
+      target.invulnFrames = cut.endFrame;
+      advance(state, cut.endFrame - 1, { attackPressed: true });
+      const first = getHitboxWorldRect(actor, cut).stroke!;
+      expect(actor.moveConnected).toBe(false);
+      const events = advance(state, 1);
+      const last = getHitboxWorldRect(actor, cut).stroke!;
+      expect(last.to[1]).toBeGreaterThan(first.to[1]);
+      expect((last.to[0] - first.to[0]) * side).toBeLessThan(0);
+      expect(actor.moveConnected).toBe(gap === 84);
+      expect(events.some(e => e.sfx === 'bladeHit')).toBe(gap === 84);
+      if (actor.moveConnected) {
+        const cutIn = state.vfx.find(v => v.kind === 'bladeCut');
+        expect(cutIn?.impact?.strikeAngle).toBe(last.swingAngle);
+        expect(cutIn?.impact?.strikeAngle).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('keeps the return and crossing cuts to one hit each, with no hit accents on guard or whiff', () => {
+    for (const burst of [0, BURST_FRAMES]) for (const outcome of ['hit', 'block', 'miss']) {
+      const state = makeFightingState(blade, palm);
+      const [actor, target] = state.fighters;
+      actor.burstFrames = burst;
+      if (outcome !== 'miss') target.x = actor.x + 34;
+      const events = advance(state, 96, held, { down: outcome === 'block' });
+      const impacts = events.filter(e => e.sfx === 'returnSlice' || e.sfx === 'twinCleave' || e.sfx === 'block');
+      if (outcome === 'hit') {
+        expect(impacts.map(e => e.sfx)).toEqual([burst ? 'twinCleave' : 'returnSlice']);
+        expect(actor.comboCount).toBe(3);
+        expect(target.config.maxHp - target.hp).toBe(burst ? 156 : 144);
+      } else {
+        expect(impacts.map(e => e.sfx)).toEqual(outcome === 'block' ? ['block', 'block', 'block'] : []);
+        expect(actor.comboCount).toBe(0);
+      }
+    }
+  });
+
   it('launches on the single wave, sounds the landing once, and still permits a queued chase', () => {
     const state = makeFightingState(blade, palm);
     const [actor, target] = state.fighters;

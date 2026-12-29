@@ -44,6 +44,7 @@
 - [折锋动作表](src/content/fighters/zhefeng/frames.ts)和[纸鸢动作表](src/content/fighters/zhiyuan/frames.ts)按形态、招式 ID 写 `[起始帧, 姿势, 可选的发力部位]`，从第 1 帧开始，保持到下一张。坐标以脚下为原点，向右为正，向上为负。`FighterInk` 在三倍像素网格绘制，不改战场单位。画面、残影和特写都要带上当次 `MoveDef`，不能只传通用动画名。
 - [choreography.ts](src/content/fighters/choreography.ts) 在装配时校验接触帧。刀刃、手掌、脚、苦无和黑棒的端点生成实际命中框；有效期不会超过该姿势。调整落点要改姿势，不要只改 `hit` 的初始距离。起手音属于动作，命中、格挡、破防声由碰撞结果决定。
 - 五连每段只标一个发力部位，`kit.ts` 据此取判定起始帧。`beats` 按段配置追步、击退和衔接，末段另给 `lift`；`comboStops` 从第一击到第五击分别配置击停。核对[抢按与点播](docs/fighter-rework.md#普通五连的接触节奏)，别只看收招帧。
+- 折锋试打普攻的 `pose.sweep` 标记连续挥动的刀刃。只有带发力部位的姿势启动判定，紧随的同刃姿势沿用同一命中 ID；碰撞和 F1 取当帧握点到刀尖，拖尾和交剪的副刃不补伤害。
 - `footwork.runTicks` 是移动每张姿势的逻辑帧数。`dash` 给 `dashFrames - 1` 个正权重，装配时按平均值归一，最后一帧仍按原规则刹停。瞬步采用起步时的形态；`plant` 是可立即操作的落脚姿势。
 - `blackMoonFrames`、`shurikenRelease` 是发射帧，不是命中帧。核对实战间隔要算上飞行和击停：击停时角色、弹体、冷却与横幅冻结，只有带 `impact` 的接触特效继续消散。用 `stepMatch` 的接触与音效事件对照回放，别按绘制次数计时。
 - 月牙十字冲由短刀先横划，长刀纵斩时才发 `getsugaCross`。鸣人的 `pose.chakra` 记录掌心球种类、中心与半径：[chakraArt.ts](src/content/fighters/zhiyuan/chakraArt.ts) 在手中绘制，螺旋丸走近战，手里剑在放手帧改由弹体绘制。不要让蓄势、残影或结印时的辅助分身造成额外命中。

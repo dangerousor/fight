@@ -5,6 +5,7 @@ import { contactLine, poseIndex } from '../../../engine/poses';
 import { GROUND_Y, type FighterPose, type FighterRuntime, type PoseTrack, type ProjectileEntity, type VfxEntity } from '../../../engine/types';
 import { arc, dark, ease, fragments, glow, ice, impactOrigin, unit, white } from '../../duelSupers';
 import { drawTrace, ellipse, glint, polygon } from '../../finisherArt';
+import { drawSweep } from './sweep';
 
 type Ink = CanvasRenderingContext2D;
 const red = '#ff1c44';
@@ -273,6 +274,7 @@ export function drawBladeAction(c: Ink, f: FighterRuntime, still: boolean): void
   c.scale(f.facing, 1);
   const p = fighterPalette(f.config, f.useAltPalette, f.moveAwakened);
   if (f.currentMove.id === 'burst') drawSplit(c, f.currentMove.track, f.stateFrame, p.auraPrimary, still);
+  else if (f.currentMove.track.some(([, pose]) => pose.sweep)) drawSweep(c, f, still);
   else {
     const shot = f.currentMove.projectiles?.[0];
     windUpBlade(c, f, f.currentMove.track, p.auraPrimary, still);

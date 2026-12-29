@@ -41,6 +41,20 @@ export const sounds: SoundBank = {
   }),
   bladeHit: cue('刀锋命中', bladeHit),
   bladeFinish: cue('重斩收尾', bladeHit),
+  returnSlice: cue('回扫切入', (audio, now) => {
+    audio.playFilteredNoise(now, 0.085, 7800, 950, 'bandpass', 0.9, 0.001);
+    audio.playTone(now, 0.14, 'triangle', 294, 58, 0.68, 0.002);
+    audio.playTone(now + 0.012, 0.17, 'sine', 1650, 2290, 0.21, 0.003);
+    audio.playFilteredNoise(now + 0.025, 0.13, 680, 4800, 'bandpass', 0.37, 0.027);
+  }),
+  twinCleave: cue('双刃交剪', (audio, now) => {
+    audio.playFilteredNoise(now, 0.12, 6800, 420, 'bandpass', 0.86, 0.001);
+    audio.playTone(now, 0.14, 'triangle', 305, 57, 0.64, 0.002);
+    audio.playTone(now, 0.22, 'sine', 1900, 1430, 0.25, 0.002);
+    audio.playTone(now + 0.012, 0.21, 'sine', 2340, 2910, 0.17, 0.003);
+    audio.playTone(now + 0.035, 0.34, 'sine', 133, 34, 0.78, 0.004);
+    audio.playFilteredNoise(now + 0.045, 0.26, 2110, 170, 'lowpass', 0.55);
+  }),
   bladeWave: cue('月牙出手', (audio, now) => {
     audio.playFilteredNoise(now, 0.26, 3200, 200, 'bandpass', 0.66, 0.004);
     audio.playTone(now, 0.24, 'triangle', 515, 96, 0.28);

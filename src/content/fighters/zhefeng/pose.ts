@@ -149,9 +149,15 @@ function zangetsu(g: FighterInk, pose: FighterPose, hand: Joint, tip: Joint, sho
     paint(steel, base, -1.4, base + 1, -1.4, base + 1, 1.4, base, 1.4);
     for (let i = base + 2; i < 4; i += 2) paint(black, i, -1, i + 1, -1, i + 2, 1, i + 1, 1);
     paint(black, 2, -4, 5, -5, 4, -2, 5, 4, 2, 5);
-    paint('#080912', 4, -1.6, length - 8, -1.6, length, -3, length - 3, 0, 4, 2);
-    paint('#515465', 5, -1, length - 4, -1.6, 15, 0);
-    paint('#ccd7e9', 5, 1, length - 5, -0.7, length, -3, length - 3, 0, 4, 2);
+    if (pose.sweep) {
+      paint('#080912', 3, -3.2, length - 8, -2, length, -2.8, length - 4, 0.6, 3, 3);
+      paint('#515465', 5, -2.6, length - 6, -1.8, 13, -1.5);
+      paint(white, 4, 1, length - 7, -0.6, length, -2.8, length - 4, 0.6, 4, 3);
+    } else {
+      paint('#080912', 4, -1.6, length - 8, -1.6, length, -3, length - 3, 0, 4, 2);
+      paint('#515465', 5, -1, length - 4, -1.6, 15, 0);
+      paint('#ccd7e9', 5, 1, length - 5, -0.7, length, -3, length - 3, 0, 4, 2);
+    }
     chain(g, [hand[0] + dx * base / length, hand[1] + dy * base / length], pose.wind);
     return;
   }

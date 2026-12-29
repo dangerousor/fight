@@ -4,6 +4,7 @@ import { GROUND_Y } from '../../../engine/types';
 import { drawBladeAction, drawBladeBurst, drawBladeSuper, drawGetsuga, drawMoonFracture, drawRoyalCharge, drawRoyalImpact, drawRoyalWave } from './effects';
 import { bodyBounds, type FighterArt } from '../module';
 import { paint } from './pose';
+import { drawBladeCut } from './sweep';
 
 export const art: FighterArt = {
   model: { kind: 'poses', paint, borrowsOutfit: (pose) => pose.finisher === 'horn' },
@@ -29,7 +30,7 @@ export const art: FighterArt = {
     royalGetsuga: drawRoyalWave,
   },
   impacts: {
-    moonBurst: drawBladeBurst, moonFracture: drawMoonFracture, crossRift: drawBladeBurst,
+    bladeCut: drawBladeCut, moonBurst: drawBladeBurst, moonFracture: drawMoonFracture, crossRift: drawBladeBurst,
     royalCut: drawRoyalImpact, skyRift: drawRoyalImpact,
   },
   action(c, f, _opponent, still) {

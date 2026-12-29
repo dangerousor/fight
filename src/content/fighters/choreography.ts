@@ -82,15 +82,21 @@ function locateStrike(move: MoveDef, hit: HitboxSpec, actor: PoseTrack, sounds: 
   // Running feet can change while the same orb stays in the same hand.
   let next = index + 1;
   while (part === 'chakra' && next < track.length && track[next][1].chakra === pose.chakra) next++;
+  if (pose.sweep) {
+    if (!trace || pose.sweep !== part || hit.echo || !index) throw new Error(`${move.displayName}：挥砍发力点与刀刃不符`);
+    while (track[next]?.[1].sweep === part) next++;
+    for (let i = index - 1; i < next; i++) contactLine(track[i][1], part);
+  }
   const endFrame = Math.min(hit.endFrame, (track[next]?.[0] ?? move.totalFrames) - 1);
   const short = (part === 'shortEdge' || part === 'weapon') && !hit.echo && move.id !== 'light5';
+  const spark = part === 'chakra' ? 'spiralBurst' : blade && !hit.echo ? 'edgeSpark' : 'palmSpark';
   return {
     ...hit, endFrame,
     ...(trace && { stroke: { from: a, to: b, radius } }),
     offsetX: (a[0] + b[0]) / 2, offsetY: (a[1] + b[1]) / 2,
     width: Math.abs(b[0] - a[0]) + 2 * radius, height: Math.abs(b[1] - a[1]) + 2 * radius,
     sfx: strikeSound(hit, part, move.id === 'light5', sounds),
-    impact: hit.impact ?? (part === 'chakra' ? 'spiralBurst' : blade && !hit.echo ? 'edgeSpark' : 'palmSpark'),
+    impact: hit.impact ?? (pose.sweep ? 'bladeCut' : spark),
     sparkColor: part === 'chakra' ? '#49caff' : short ? '#d4edff' : hit.sparkColor,
   };
 }
